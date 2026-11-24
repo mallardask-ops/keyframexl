@@ -1178,7 +1178,7 @@ impl Audio {
             } else {
                 prev_song_bounds = None;
             }
-            engine.process(snap, pat, mode, at, data, true);
+            engine.process_with_index(snap, rx.hit_index(), pat, mode, at, data, true);
             if metro_on.load(Ordering::Relaxed) {
                 let (from, wrap) = engine.block_timeline();
                 let table = engine.tempo_table();
