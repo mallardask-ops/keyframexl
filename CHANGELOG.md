@@ -7,6 +7,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 ## Unreleased
 
 ### Changed
+- **Welcome screen**: rebuilt as a compact startup console with a single
+  *New project* action, a scannable recent-projects rail, searchable
+  templates, genres, Tide presets and Forge sounds, and no redundant
+  *Continue* dialog footer.
 - **Piano roll time-stretch handle**: selecting two or more notes now shows a
   stretch handle at the right edge of the selection so you can proportionally
   stretch or compress the phrase along the timeline (snaps to the grid; hold

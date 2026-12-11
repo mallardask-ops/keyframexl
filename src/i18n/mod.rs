@@ -220,13 +220,13 @@ define_strings! {
         settings_title, setting_language,
         setting_language_hint, setting_show_welcome, setting_show_welcome_hint,
                 // Welcome screen
-        welcome_window_title, welcome_subtitle, welcome_close_hint,
+        welcome_window_title, welcome_close_hint,
         welcome_update_badge, welcome_update_hint,
         welcome_recent_heading, welcome_recent_empty, welcome_recent_missing,
         welcome_recent_missing_hint,
         welcome_templates_heading, welcome_new_project, welcome_open_project,
-        welcome_open_empty, welcome_import_bundle, welcome_import_flp, welcome_settings,
-        welcome_show_on_startup, welcome_continue,
+        welcome_import_bundle, welcome_import_flp, welcome_settings,
+        welcome_show_on_startup,
         welcome_tab_templates, welcome_tab_genres, welcome_tab_tide, welcome_tab_forge,
         welcome_search_presets, welcome_no_match,
         // Templates
