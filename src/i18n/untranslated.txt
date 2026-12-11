@@ -143,22 +143,22 @@ rack.rs: Kick
 rack.rs: Sampler
 rack.rs: Snare
 record.rs: Input
-roll.rs: Alt+E
-roll.rs: Alt+Q
-roll.rs: Alt+V
-roll.rs: Ctrl+↑
-roll.rs: Ctrl+↓
-roll.rs: Ctrl+A
-roll.rs: Ctrl+B
-roll.rs: Ctrl+C
-roll.rs: Ctrl+D
-roll.rs: Ctrl+G
-roll.rs: Ctrl+L
-roll.rs: Ctrl+Q
-roll.rs: Ctrl+U
-roll.rs: Ctrl+V
-roll.rs: Ctrl+X
-roll.rs: Del
+roll/header.rs: Alt+E
+roll/header.rs: Alt+Q
+roll/header.rs: Alt+V
+roll/header.rs: Ctrl+↑
+roll/header.rs: Ctrl+↓
+roll/header.rs: Ctrl+A
+roll/header.rs: Ctrl+B
+roll/header.rs: Ctrl+C
+roll/header.rs: Ctrl+D
+roll/header.rs: Ctrl+G
+roll/header.rs: Ctrl+L
+roll/header.rs: Ctrl+Q
+roll/header.rs: Ctrl+U
+roll/header.rs: Ctrl+V
+roll/header.rs: Ctrl+X
+roll/header.rs: Del
 sampler.rs: {} {} · {:02} {} · {} · {:.1} kHz · {}
 sampler.rs: {:.2} kHz
 sampler.rs: -inf dB
