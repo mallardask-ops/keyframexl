@@ -1271,11 +1271,11 @@ impl App {
         let well = kit::sunken(&p, rect, 6.0);
         // Seek first, so the paint below already shows the new playhead.
         let mut seek: Option<Tick> = None;
-        if resp.clicked() || resp.dragged() {
-            if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
-                let f = ((pos.x - well.left()) / well.width()).clamp(0.0, 1.0);
-                seek = Some((f * total as f32) as Tick);
-            }
+        if (resp.clicked() || resp.dragged())
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            let f = ((pos.x - well.left()) / well.width()).clamp(0.0, 1.0);
+            seek = Some((f * total as f32) as Tick);
         }
         if let Some(t) = seek {
             self.seek_tick(t);
@@ -1285,20 +1285,19 @@ impl App {
         // Song loop / time-selection span.
         if self.song_mode
             && let Some((a, b)) = self.song.loop_range
+            && b > a
         {
-            if b > a {
-                let xa = well.left() + frac(a) * well.width();
-                let xb = well.left() + frac(b) * well.width();
-                p.rect_filled(
-                    Rect::from_min_max(pos2(xa, well.top()), pos2(xb, well.bottom())),
-                    2.0,
-                    t::selection(),
-                );
-                p.line_segment(
-                    [pos2(xa, well.top() + 0.75), pos2(xb, well.top() + 0.75)],
-                    Stroke::new(1.5_f32, t::wait()),
-                );
-            }
+            let xa = well.left() + frac(a) * well.width();
+            let xb = well.left() + frac(b) * well.width();
+            p.rect_filled(
+                Rect::from_min_max(pos2(xa, well.top()), pos2(xb, well.bottom())),
+                2.0,
+                t::selection(),
+            );
+            p.line_segment(
+                [pos2(xa, well.top() + 0.75), pos2(xb, well.top() + 0.75)],
+                Stroke::new(1.5_f32, t::wait()),
+            );
         }
         let x = well.left() + frac(at) * well.width();
         // Progress fill up to the playhead.
