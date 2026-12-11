@@ -3,7 +3,7 @@
 # KFXL_CAPTURE_SIZE=WxH sets the window, e.g. doubled by shots.sh --2x)
 # One screenshot of the release app at 1366x768 in a headless KWin.
 out=$1; mode=$2; ms=${3:-2500}; script=$4
-BIN="$(cd "$(dirname "$0")/../.." && pwd)/target/release/keyframexl"
+BIN="${KFXL_BIN:-$(cd "$(dirname "$0")/../.." && pwd)/target/release/keyframexl}"
 [ -n "$script" ] && export KFXL_CAPTURE_SCRIPT="$script"
 size=${KFXL_CAPTURE_SIZE:-1366x768}
 cw=${size%x*}; ch=${size#*x}

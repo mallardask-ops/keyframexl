@@ -77,6 +77,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 - Audio playback no longer frees replaced song snapshots or effect states on
   the real-time audio thread even if the interface stalls during rapid edits,
   preventing sudden dropouts.
+- Ukrainian interface: proofread against the project's glossary (consistent
+  Патерн/Плейліст/Піано-рол/Доріжка/Пресет terms, typographic apostrophes) and
+  fixed labels that clipped in tight controls — the Welcome screen's *Settings*
+  button, the F1 shortcuts list, and the Export dialog footer on short screens.
 
 ## 0.2.1 — 2026-11-24
 
