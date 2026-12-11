@@ -80,7 +80,7 @@ impl App {
             + if right.is_empty() {
                 0.0
             } else {
-                8.0 * (right.len() as f32)
+                6.0 * (right.len() as f32)
             };
         let mut monitor_drawn = false;
         ui.scope_builder(
@@ -88,8 +88,9 @@ impl App {
                 .max_rect(inner)
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
-                ui.spacing_mut().item_spacing.x = if tall { 8.0 } else { 6.0 };
-                for block in &shown {
+                let _ = tall;
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for (i, block) in shown.iter().enumerate() {
                     match block {
                         DeckBlock::Transport => self.transport_keys(ui),
                         DeckBlock::Mode => self.mode_selector(ui),
@@ -102,9 +103,35 @@ impl App {
                             }
                         }
                         DeckBlock::Toggles => self.transport_toggles(ui),
+                        DeckBlock::MidiTools => self.midi_tools(ui),
+                        DeckBlock::Scrub => {
+                            // Bounded flex: what is left after the fixed
+                            // blocks that follow it and the right-hand
+                            // group, capped so ultrawide windows do not
+                            // stretch the well.
+                            let later: f32 = shown
+                                .iter()
+                                .skip(i + 1)
+                                .filter(|b| {
+                                    !matches!(
+                                        b,
+                                        DeckBlock::Meters
+                                            | DeckBlock::Monitor
+                                            | DeckBlock::Hint
+                                            | DeckBlock::Scrub
+                                    )
+                                })
+                                .map(|b| block_min_width(*b) + 6.0)
+                                .sum();
+                            let w = (ui.available_width() - right_w - later).clamp(90.0, 240.0);
+                            self.scrub_block(ui, w);
+                        }
+                        DeckBlock::History => self.history_block(ui),
+                        DeckBlock::Master => self.master_block(ui),
                         DeckBlock::Windows => self.window_buttons(ui),
                         DeckBlock::Snap => self.snap_selector(ui),
                         DeckBlock::Pattern => self.pattern_selector(ui),
+                        DeckBlock::Workspaces => self.workspaces(ui),
                         // The hint bar is a flex filler: drawn after the
                         // fixed blocks so it takes what is left, wherever
                         // it sits in the user's order.
@@ -595,8 +622,8 @@ impl App {
             Some(a) => {
                 let load = a.load.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10.0;
                 let voices = a.voices.load(std::sync::atomic::Ordering::Relaxed);
-                let load_s = format!("{load:>3.0}");
-                let voices_s = format!("{voices:>3}");
+                let load_s = format!("{load:.0}");
+                let voices_s = format!("{voices}");
                 (
                     crate::i18n::fill(
                         tr.deck_cpu_voices,
@@ -985,6 +1012,353 @@ impl App {
         }
     }
 
+    /// Typing keyboard to piano (Ctrl+T) and Multilink to controllers
+    /// (Ctrl+J): two hardware keys matching `transport_toggles`, wired to
+    /// the exact same toggles as OPTIONS / TOOLS.
+    fn midi_tools(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let size = vec2(34.0, 34.0);
+        let lamp = |p: &egui::Painter, face: Rect, on: bool| {
+            kit::led(
+                p,
+                face.right_top() + vec2(-6.0, 6.0),
+                2.5,
+                on.then_some(t::ok()),
+            )
+        };
+        let on = self.settings.general.typing_keyboard;
+        let r = kit::button_sized(
+            ui,
+            size,
+            kit::Kind::Normal,
+            true,
+            tr.opt_typing_piano,
+            |p, face, ink| {
+                let ink = if on { ink } else { t::faint() };
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::KEYBOARD,
+                    t::icon(17.0),
+                    ink,
+                );
+                lamp(p, face, on);
+            },
+        );
+        let r = kit::tip(
+            r,
+            if on {
+                tr.deck_typing_on_tip
+            } else {
+                tr.deck_typing_off_tip
+            },
+        );
+        if r.clicked() {
+            self.toggle_typing_piano();
+        }
+        let on = self.multilink.is_some();
+        let r = kit::button_sized(
+            ui,
+            size,
+            kit::Kind::Normal,
+            true,
+            tr.tools_multilink,
+            |p, face, ink| {
+                let ink = if on { ink } else { t::faint() };
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::SLIDERS_HORIZONTAL,
+                    t::icon(17.0),
+                    ink,
+                );
+                lamp(p, face, on);
+            },
+        );
+        let r = kit::tip(
+            r,
+            if on {
+                tr.deck_multilink_on_tip
+            } else {
+                tr.deck_multilink_off_tip
+            },
+        );
+        if r.clicked() {
+            self.toggle_multilink();
+        }
+    }
+
+    /// Undo / Redo / Save keys. The save key carries a wait-coloured dot
+    /// only while the project is dirty: a saved project is silent.
+    fn history_block(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let can_undo = !self.history.is_empty();
+        let can_redo = !self.future.is_empty();
+        let dirty = self.dirty();
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let r = kit::button_sized(
+                ui,
+                vec2(28.0, 28.0),
+                kit::Kind::Normal,
+                can_undo,
+                tr.edit_undo,
+                |p, face, ink| {
+                    p.text(
+                        face.center(),
+                        Align2::CENTER_CENTER,
+                        egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE,
+                        t::icon(15.0),
+                        ink,
+                    );
+                },
+            );
+            let tip = if can_undo {
+                crate::i18n::fill(tr.deck_undo_tip, &[("name", tr.edit_undo)])
+            } else {
+                tr.edit_nothing_undo.to_string()
+            };
+            if kit::tip(r, tip).clicked() {
+                self.undo();
+            }
+            let r = kit::button_sized(
+                ui,
+                vec2(28.0, 28.0),
+                kit::Kind::Normal,
+                can_redo,
+                tr.edit_redo,
+                |p, face, ink| {
+                    p.text(
+                        face.center(),
+                        Align2::CENTER_CENTER,
+                        egui_phosphor::regular::ARROW_CLOCKWISE,
+                        t::icon(15.0),
+                        ink,
+                    );
+                },
+            );
+            let tip = if can_redo {
+                crate::i18n::fill(tr.deck_redo_tip, &[("name", tr.edit_redo)])
+            } else {
+                tr.edit_nothing_redo.to_string()
+            };
+            if kit::tip(r, tip).clicked() {
+                self.redo();
+            }
+            let r = kit::button_sized(
+                ui,
+                vec2(28.0, 28.0),
+                kit::Kind::Normal,
+                true,
+                tr.file_save,
+                |p, face, ink| {
+                    p.text(
+                        face.center(),
+                        Align2::CENTER_CENTER,
+                        egui_phosphor::regular::FLOPPY_DISK,
+                        t::icon(15.0),
+                        ink,
+                    );
+                    if dirty {
+                        p.circle_filled(face.right_top() + vec2(-5.0, 5.0), 2.0, t::wait());
+                    }
+                },
+            );
+            let tip = if dirty {
+                tr.deck_save_dirty_tip
+            } else {
+                tr.deck_save_tip
+            };
+            if kit::tip(r, tip).clicked() {
+                self.save();
+            }
+        });
+    }
+
+    /// Master volume mini-knob (the Mixer's master fader taper and target)
+    /// plus the panic key beside it.
+    fn master_block(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let target = keyframexl::automation::Target::MixerVolume { track: 0 };
+        kit::automatable(ui, target);
+        let mut v = keyframexl::sequence::volume_pos(
+            self.song.mixer.first().map(|m| m.volume).unwrap_or(1.0),
+        ) as f64;
+        let fmt = |pos: f64| {
+            keyframexl::sequence::gain_db_text(keyframexl::sequence::volume_gain(pos as f32))
+        };
+        let spec = kit::Knob {
+            label: tr.mixer_master,
+            color: t::enc_orange(),
+            min: 0.0,
+            max: 1.0,
+            default: keyframexl::sequence::volume_pos(1.0) as f64,
+            log: false,
+            fmt: &fmt,
+            hint: tr.mixer_vol_hint,
+        };
+        let (rect, _) = ui.allocate_exact_size(vec2(28.0, 28.0), Sense::hover());
+        let (_, started, changed) =
+            kit::mini_knob(ui, rect, ui.id().with("deck-master-vol"), &spec, &mut v);
+        if started {
+            self.checkpoint();
+        }
+        if changed {
+            let gain = keyframexl::sequence::volume_gain(v as f32);
+            if let Some(m) = self.song.mixer.first_mut() {
+                m.volume = gain;
+            }
+            self.publish_param(target, gain);
+        }
+        let r = kit::button_sized(
+            ui,
+            vec2(28.0, 28.0),
+            kit::Kind::Normal,
+            true,
+            tr.set_panic,
+            |p, face, ink| {
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::SPEAKER_SLASH,
+                    t::icon(15.0),
+                    ink,
+                );
+            },
+        );
+        if kit::tip(r, tr.set_panic).clicked() {
+            self.panic();
+        }
+    }
+
+    /// Workspace preset switcher (Alt+1/2/3), the same chips as VIEW →
+    /// Workspace in deck form.
+    fn workspaces(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let labels = [
+            tr.workspace_preset(0),
+            tr.workspace_preset(1),
+            tr.workspace_preset(2),
+        ];
+        let (pick, track) = kit::chips(ui, "deck-workspaces", &labels, self.ws.active, None);
+        if ui
+            .ctx()
+            .input(|i| i.pointer.hover_pos().is_some_and(|p| track.contains(p)))
+        {
+            kit::set_hint(ui.ctx(), tr.deck_workspace_tip);
+        }
+        if let Some(i) = pick {
+            self.win(Cmd::Preset(i));
+        }
+    }
+
+    /// FL-style position scrubber: a bounded sunken well with bar ticks, a
+    /// raised progress fill, the song loop/time-selection span in Song
+    /// mode, and a white playhead with a top caret. Click or drag seeks.
+    fn scrub_block(&mut self, ui: &mut Ui, width: f32) {
+        use keyframexl::sequence::{BAR, Tick};
+        let tr = self.tr();
+        let (total, total_bars): (Tick, u32) = if self.song_mode {
+            let bars = self.song.bars().max(4);
+            (self.song.bar_tick(bars), bars)
+        } else {
+            let len = self.pattern().length.max(BAR);
+            (len, ((len + BAR - 1) / BAR).max(1) as u32)
+        };
+        let total = total.max(1);
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, 26.0), Sense::click_and_drag());
+        let p = ui.painter().clone();
+        let well = kit::sunken(&p, rect, 6.0);
+        // Seek first, so the paint below already shows the new playhead.
+        let mut seek: Option<Tick> = None;
+        if (resp.clicked() || resp.dragged())
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            let f = ((pos.x - well.left()) / well.width()).clamp(0.0, 1.0);
+            seek = Some((f * total as f32) as Tick);
+        }
+        if let Some(t) = seek {
+            self.seek_tick(t);
+        }
+        let at = self.playhead_tick().clamp(0, total);
+        let frac = |t: Tick| t.clamp(0, total) as f32 / total as f32;
+        // Song loop / time-selection span.
+        if self.song_mode
+            && let Some((a, b)) = self.song.loop_range
+            && b > a
+        {
+            let xa = well.left() + frac(a) * well.width();
+            let xb = well.left() + frac(b) * well.width();
+            p.rect_filled(
+                Rect::from_min_max(pos2(xa, well.top()), pos2(xb, well.bottom())),
+                2.0,
+                t::selection(),
+            );
+            p.line_segment(
+                [pos2(xa, well.top() + 0.75), pos2(xb, well.top() + 0.75)],
+                Stroke::new(1.5_f32, t::wait()),
+            );
+        }
+        let x = well.left() + frac(at) * well.width();
+        // Progress fill up to the playhead.
+        if x > well.left() + 1.0 {
+            p.rect_filled(
+                Rect::from_min_max(
+                    pos2(well.left() + 1.0, well.top() + 2.0),
+                    pos2(x, well.bottom() - 2.0),
+                ),
+                2.0,
+                t::raised(),
+            );
+        }
+        // Bar ticks along the bottom of the well.
+        for i in 1..total_bars.min(256) {
+            let t = if self.song_mode {
+                self.song.bar_tick(i)
+            } else {
+                i as Tick * BAR
+            };
+            if t >= total {
+                break;
+            }
+            let tx = well.left() + frac(t) * well.width();
+            p.line_segment(
+                [pos2(tx, well.bottom() - 5.0), pos2(tx, well.bottom() - 1.0)],
+                Stroke::new(1.0_f32, t::line()),
+            );
+        }
+        // Playhead: a crisp white 2 px line with a small top caret.
+        p.line_segment(
+            [pos2(x, well.top() + 2.0), pos2(x, well.bottom() - 2.0)],
+            Stroke::new(2.0_f32, t::text()),
+        );
+        p.add(Shape::convex_polygon(
+            vec![
+                pos2(x - 4.0, well.top() + 1.0),
+                pos2(x + 4.0, well.top() + 1.0),
+                pos2(x, well.top() + 6.0),
+            ],
+            t::text(),
+            Stroke::NONE,
+        ));
+        let pos_label = if self.song_mode {
+            super::playlist::song_bar_pos(&self.song.meters, at)
+        } else {
+            super::roll::bar_pos(at)
+        };
+        let tip = crate::i18n::fill(
+            tr.deck_scrub_tip,
+            &[
+                ("pos", &pos_label),
+                ("total", &tr.rack_bars.fmt(tr.lang, total_bars as usize)),
+            ],
+        );
+        kit::tip(resp, tip);
+        if self.is_playing() {
+            ui.ctx().request_repaint();
+        }
+    }
+
     fn transport_keys(&mut self, ui: &mut Ui) {
         let tr = self.tr();
         let playing = self.is_playing();
@@ -1109,7 +1483,7 @@ impl App {
     /// Recessed segment display: position and tempo. Ghost segments stay visible.
     fn lcd(&mut self, ui: &mut Ui) {
         let tr = self.tr();
-        let (rect, _) = ui.allocate_exact_size(vec2(272.0, 42.0), Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(vec2(244.0, 42.0), Sense::hover());
         let p = ui.painter();
         let well = kit::sunken(p, rect, 8.0);
         let playing = self.is_playing();
@@ -1461,29 +1835,41 @@ impl App {
     }
 }
 
-/// Approximate width of a block at 100% UI scale (P5 §5.1), used only to
-/// decide what a narrow window clips.
+/// Real width of a block at 100% UI scale (measured from the allocations
+/// each block makes, widest language), used only to decide what a narrow
+/// window clips. Row 1 at 1366 px: the fixed blocks plus the scrubber's
+/// 90 px floor exactly fill the inner width.
 fn block_min_width(block: DeckBlock) -> f32 {
     match block {
-        DeckBlock::Transport => 200.0,
-        DeckBlock::Mode => 170.0,
-        DeckBlock::Lcd => 272.0,
-        DeckBlock::Tap => 58.0,
+        DeckBlock::Transport => 148.0,
+        DeckBlock::Mode => 140.0,
+        DeckBlock::Lcd => 244.0,
+        DeckBlock::Tap => 54.0,
         DeckBlock::Toggles => 114.0,
-        DeckBlock::Meters => 150.0,
+        DeckBlock::MidiTools => 74.0,
+        DeckBlock::Scrub => 90.0,
+        DeckBlock::History => 92.0,
+        DeckBlock::Master => 62.0,
+        DeckBlock::Meters => 140.0,
         DeckBlock::Monitor => 116.0,
-        DeckBlock::Windows => 520.0,
+        DeckBlock::Windows => 490.0,
         DeckBlock::Snap => 110.0,
-        DeckBlock::Pattern => 222.0,
+        DeckBlock::Pattern => 234.0,
+        DeckBlock::Workspaces => 320.0,
         DeckBlock::Hint => 0.0,
     }
 }
 
 /// Blocks a too-narrow row drops, in order (P5 §5.4). Transport, Pattern
 /// and Snap are never dropped: without them the deck cannot be driven.
-const CLIP_ORDER: [DeckBlock; 8] = [
+const CLIP_ORDER: [DeckBlock; 13] = [
     DeckBlock::Hint,
+    DeckBlock::Workspaces,
+    DeckBlock::Scrub,
+    DeckBlock::History,
+    DeckBlock::MidiTools,
     DeckBlock::Tap,
+    DeckBlock::Master,
     DeckBlock::Toggles,
     DeckBlock::Windows,
     DeckBlock::Meters,
@@ -1498,7 +1884,7 @@ fn clipped_blocks(blocks: &[DeckBlock], width: f32) -> Vec<DeckBlock> {
     let mut shown = blocks.to_vec();
     let total = |shown: &[DeckBlock]| -> f32 {
         shown.iter().map(|b| block_min_width(*b)).sum::<f32>()
-            + 8.0 * (shown.len().saturating_sub(1) as f32)
+            + 6.0 * (shown.len().saturating_sub(1) as f32)
     };
     for block in CLIP_ORDER {
         if total(&shown) <= width {
@@ -1593,24 +1979,57 @@ mod clip_tests {
     use super::{DeckBlock, clipped_blocks};
 
     #[test]
-    fn full_rows_fit_the_minimum_window_width() {
-        // 1180 px window minus the two 16 px page margins.
-        let row1 = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 1180.0 - 32.0);
+    fn full_rows_fit_the_default_window_width() {
+        // 1366 px laptop window minus the two 16 px page margins: every
+        // block of both rows fits, the scrubber at its 90 px floor.
+        let row1 = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 1366.0 - 32.0);
         assert_eq!(row1, DeckBlock::DEFAULT_ROW1.to_vec());
-        let row2 = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 1180.0 - 32.0);
+        let row2 = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 1366.0 - 32.0);
         assert_eq!(row2, DeckBlock::DEFAULT_ROW2.to_vec());
+    }
+
+    #[test]
+    fn minimum_window_clips_optional_blocks_cleanly() {
+        // 1180 px window minus the two 16 px page margins: the scrubber
+        // and history drop from row 1, workspaces and the hint bar from
+        // row 2, and nothing is cut in half.
+        let row1 = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 1180.0 - 32.0);
+        assert!(!row1.contains(&DeckBlock::Scrub));
+        assert!(!row1.contains(&DeckBlock::History));
+        for block in [
+            DeckBlock::Transport,
+            DeckBlock::Mode,
+            DeckBlock::Lcd,
+            DeckBlock::Tap,
+            DeckBlock::Toggles,
+            DeckBlock::MidiTools,
+            DeckBlock::Master,
+            DeckBlock::Meters,
+            DeckBlock::Monitor,
+        ] {
+            assert!(row1.contains(&block), "{block:?} survives at 1180 px");
+        }
+        let row2 = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 1180.0 - 32.0);
+        assert_eq!(
+            row2,
+            vec![DeckBlock::Windows, DeckBlock::Snap, DeckBlock::Pattern]
+        );
     }
 
     #[test]
     fn narrow_rows_drop_low_priority_blocks_first() {
         let shown = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 700.0);
+        assert!(!shown.contains(&DeckBlock::Scrub));
+        assert!(!shown.contains(&DeckBlock::History));
+        assert!(!shown.contains(&DeckBlock::MidiTools));
         assert!(!shown.contains(&DeckBlock::Tap));
+        assert!(!shown.contains(&DeckBlock::Master));
         assert!(!shown.contains(&DeckBlock::Toggles));
         assert!(!shown.contains(&DeckBlock::Meters));
-        assert!(!shown.contains(&DeckBlock::Monitor));
         assert!(shown.contains(&DeckBlock::Transport));
         assert!(shown.contains(&DeckBlock::Mode));
         assert!(shown.contains(&DeckBlock::Lcd));
+        assert!(shown.contains(&DeckBlock::Monitor));
 
         let shown = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 100.0);
         assert_eq!(shown, vec![DeckBlock::Snap, DeckBlock::Pattern]);

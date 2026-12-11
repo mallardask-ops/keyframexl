@@ -312,38 +312,58 @@ pub enum DeckBlock {
     Lcd,
     Tap,
     Toggles,
+    MidiTools,
+    Scrub,
+    History,
+    Master,
     Meters,
     Monitor,
     Windows,
     Snap,
     Pattern,
+    Workspaces,
     Hint,
 }
 
 impl DeckBlock {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 16] = [
         Self::Transport,
         Self::Mode,
         Self::Lcd,
         Self::Tap,
         Self::Toggles,
+        Self::MidiTools,
+        Self::Scrub,
+        Self::History,
+        Self::Master,
         Self::Meters,
         Self::Monitor,
         Self::Windows,
         Self::Snap,
         Self::Pattern,
+        Self::Workspaces,
         Self::Hint,
     ];
-    pub const DEFAULT_ROW1: [Self; 7] = [
+    pub const DEFAULT_ROW1: [Self; 11] = [
         Self::Transport,
         Self::Mode,
         Self::Lcd,
         Self::Tap,
         Self::Toggles,
+        Self::MidiTools,
+        Self::Scrub,
+        Self::History,
+        Self::Master,
         Self::Meters,
         Self::Monitor,
     ];
-    pub const DEFAULT_ROW2: [Self; 4] = [Self::Windows, Self::Snap, Self::Pattern, Self::Hint];
+    pub const DEFAULT_ROW2: [Self; 5] = [
+        Self::Windows,
+        Self::Snap,
+        Self::Pattern,
+        Self::Workspaces,
+        Self::Hint,
+    ];
 
     /// Transport can never be hidden: without Play/Stop/Record the deck —
     /// and the song — cannot be driven. Pattern and Snap are never
@@ -357,7 +377,7 @@ impl DeckBlock {
     pub const fn default_row2(self) -> bool {
         matches!(
             self,
-            Self::Windows | Self::Snap | Self::Pattern | Self::Hint
+            Self::Windows | Self::Snap | Self::Pattern | Self::Workspaces | Self::Hint
         )
     }
 }
@@ -388,13 +408,18 @@ impl DeckSettings {
         }
     }
 
-    /// Full minus the rarely touched blocks: Tap, the window buttons,
-    /// the master monitor and the hint bar (P5 §5.3).
+    /// Full minus the rarely touched blocks: Tap, MIDI tools, the scrubber,
+    /// history, the window buttons, the workspace switcher, the master
+    /// monitor and the hint bar (P5 §5.3).
     pub fn compact() -> Self {
         let mut deck = Self::full();
         for block in [
             DeckBlock::Tap,
+            DeckBlock::MidiTools,
+            DeckBlock::Scrub,
+            DeckBlock::History,
             DeckBlock::Windows,
+            DeckBlock::Workspaces,
             DeckBlock::Monitor,
             DeckBlock::Hint,
         ] {
@@ -909,6 +934,19 @@ mod tests {
         deck.normalise();
         assert_eq!(deck.row1[0], DeckBlock::Transport);
         assert_eq!(deck.visible().count(), DeckBlock::ALL.len());
+        // Blocks this build adds take their default row in an old layout.
+        for block in [
+            DeckBlock::MidiTools,
+            DeckBlock::Scrub,
+            DeckBlock::History,
+            DeckBlock::Master,
+        ] {
+            assert!(deck.row1.contains(&block), "{block:?} inserted into row 1");
+        }
+        assert!(
+            deck.row2.contains(&DeckBlock::Workspaces),
+            "Workspaces inserted into row 2"
+        );
     }
 
     #[test]
@@ -952,7 +990,12 @@ mod tests {
         assert!(!back.general.deck.is_visible(DeckBlock::Tap));
         assert_eq!(
             back.general.deck.row2,
-            vec![DeckBlock::Windows, DeckBlock::Pattern, DeckBlock::Hint]
+            vec![
+                DeckBlock::Windows,
+                DeckBlock::Pattern,
+                DeckBlock::Workspaces,
+                DeckBlock::Hint
+            ]
         );
     }
 
@@ -986,7 +1029,11 @@ mod tests {
         let mut compact = DeckSettings::compact();
         for block in [
             DeckBlock::Tap,
+            DeckBlock::MidiTools,
+            DeckBlock::Scrub,
+            DeckBlock::History,
             DeckBlock::Windows,
+            DeckBlock::Workspaces,
             DeckBlock::Monitor,
             DeckBlock::Hint,
         ] {
@@ -995,6 +1042,8 @@ mod tests {
         assert!(compact.is_visible(DeckBlock::Transport));
         assert!(compact.is_visible(DeckBlock::Pattern));
         assert!(compact.is_visible(DeckBlock::Snap));
+        assert!(compact.is_visible(DeckBlock::Master));
+        assert!(compact.is_visible(DeckBlock::Meters));
         compact.normalise();
         assert_eq!(
             compact,
