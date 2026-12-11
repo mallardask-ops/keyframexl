@@ -705,7 +705,7 @@ impl Settings {
     pub fn load() -> Self {
         path()
             .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| ron::from_str(&s).ok())
+            .and_then(|s| ron::from_str::<Settings>(&s).ok())
             .map(|mut s| {
                 s.general.deck.normalise();
                 s
