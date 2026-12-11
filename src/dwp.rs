@@ -12,13 +12,24 @@
 //!
 //! * `102` program name, `3` zone container, `2` end of program.
 //! * Zone container: `500` mapping, `501` name, `502` stored sample path,
-//!   `503` audio format and loop, `507` filter (twice), `509` amp envelope,
+//!   `503` audio format and loop, `505` time stretch (heuristic, see below),
+//!   `507` filter (twice), `509` amp envelope,
 //!   `514` ENV 1/2, `515` LFO 1/2, `516` matrix slot (x16), `517` planar PCM,
 //!   `518` FLAC, `4` end of zone.
+//!
+//! Time stretch / beat sync / tick slice fields:
+//! * `Ticks` is the `u32` at offset 12 of the `503` format block (the same
+//!   word the zone list shows in its Ticks column; confirmed against factory
+//!   programs by ConvertWithMoss's format notes).
+//! * The `505` block and the flag byte at offset 17 of the `500` mapping
+//!   (`SY` = bit 0, `SL` = bit 1) are a heuristic layout: no specimen in
+//!   this repo enables them, so they are documented as unconfirmed in
+//!   `docs/dwp-validation.md` and only applied when the switches and values
+//!   are sane. Files without them import exactly as before.
 
 use keyframexl::sampler::{
-    Adsr, Filter, FilterKind, Lfo, LfoShape, LoopMode, ModSource, ModTarget, Program, Zone,
-    ZoneParams,
+    Adsr, Filter, FilterKind, Lfo, LfoShape, LoopMode, ModSource, ModTarget, Program, Stretch,
+    StretchMode, Zone, ZoneParams,
 };
 use keyframexl::sequence::SamplePreset;
 use std::path::{Path, PathBuf};
@@ -37,6 +48,7 @@ const ZONE_MAPPING: u32 = 500;
 const ZONE_NAME: u32 = 501;
 const ZONE_PATH: u32 = 502;
 const ZONE_FORMAT: u32 = 503;
+const ZONE_TIME_STRETCH: u32 = 505;
 const ZONE_FILTER: u32 = 507;
 const ZONE_AMP_ENV: u32 = 509;
 const ZONE_ENV: u32 = 514;
@@ -193,6 +205,7 @@ struct RawZone<'a> {
     name: String,
     path: String,
     format: Option<&'a [u8]>,
+    time_stretch: Option<&'a [u8]>,
     filters: Vec<&'a [u8]>,
     amp_env: Option<&'a [u8]>,
     envs: Vec<&'a [u8]>,
@@ -223,6 +236,7 @@ fn parse_zone_blocks(data: &[u8], base: usize) -> Result<RawZone<'_>, String> {
         name: String::new(),
         path: String::new(),
         format: None,
+        time_stretch: None,
         filters: Vec::new(),
         amp_env: None,
         envs: Vec::new(),
@@ -237,6 +251,7 @@ fn parse_zone_blocks(data: &[u8], base: usize) -> Result<RawZone<'_>, String> {
             ZONE_NAME => z.name = text(c.payload),
             ZONE_PATH => z.path = text(c.payload),
             ZONE_FORMAT => z.format = Some(c.payload),
+            ZONE_TIME_STRETCH => z.time_stretch = Some(c.payload),
             ZONE_FILTER if z.filters.len() < 2 => z.filters.push(c.payload),
             ZONE_AMP_ENV => z.amp_env = Some(c.payload),
             ZONE_ENV if z.envs.len() < 2 => z.envs.push(c.payload),
@@ -458,6 +473,8 @@ struct Format {
     frame_count: usize,
     channels: usize,
     sample_rate: u32,
+    /// Sample length in ticks (4 per beat), at offset 12.
+    ticks: u32,
     loop_mode: u32,
     loop_start: usize,
     loop_end: usize,
@@ -482,11 +499,56 @@ fn parse_format(b: &[u8]) -> Option<Format> {
         } else {
             44_100
         },
+        ticks: rd_u32(b, 12),
         loop_mode: rd_u32(b, 20),
         loop_start: rd_u32(b, 24) as usize,
         loop_end: rd_u32(b, 28) as usize,
         bit_depth: rd_u32(b, 36),
     })
+}
+
+/// DirectWave zone time stretch (`505`, 14 bytes; heuristic layout, see the
+/// module docs): `u16` switches (bit 0 `Time`, bit 1 `Sync`), then f32
+/// `amount` (a length ratio, or a tick count with `Sync` on), f32 `grain`
+/// knob 0..1 and f32 `smooth` 0..1. `None` when the block is short.
+struct DwStretch {
+    sync: bool,
+    amount: f32,
+    grain: f32,
+    smooth: f32,
+}
+
+fn parse_time_stretch(b: &[u8]) -> Option<DwStretch> {
+    if b.len() < 14 {
+        return None;
+    }
+    let flags = rd_u16(b, 0);
+    if flags & 1 == 0 {
+        return None;
+    }
+    Some(DwStretch {
+        sync: flags & 2 != 0,
+        amount: rd_f32(b, 2),
+        grain: rd_f32(b, 6),
+        smooth: rd_f32(b, 10),
+    })
+}
+
+/// Grain knob 0..1 to milliseconds; a non-finite knob keeps the default.
+fn dw_grain_ms(knob: f32) -> f64 {
+    if knob.is_finite() {
+        10.0 + f64::from(knob.clamp(0.0, 1.0)) * 190.0
+    } else {
+        Stretch::default().grain_ms
+    }
+}
+
+fn dw_smooth(knob: f32) -> f64 {
+    if knob.is_finite() {
+        f64::from(knob.clamp(0.0, 1.0))
+    } else {
+        Stretch::default().smooth
+    }
 }
 
 fn build_zone<F>(
@@ -522,7 +584,13 @@ where
     let (mut root, mut low, mut high) = (60u8, 0u8, 127u8);
     let (mut low_velocity, mut high_velocity) = (1u8, 127u8);
     let (mut gain, mut pan) = (1.0f64, 0.0f64);
+    // Heuristic flag byte at offset 17 of the 25-byte mapping: bit 0 is Beat
+    // Sync (`SY`), bit 1 is Tick Slice (`SL`); see the module docs.
+    let mut map_flags = 0u8;
     if let Some(m) = raw.mapping.filter(|m| m.len() >= 17) {
+        if m.len() >= 18 {
+            map_flags = m[17];
+        }
         root = m[0].min(127);
         low = m[1].min(127);
         high = m[2].min(127);
@@ -634,8 +702,66 @@ where
         }
     }
 
+    // Time stretch, beat sync and tick slice. Everything is clamped into
+    // `Stretch::valid` ranges (the preset is validated again on return), so
+    // a bogus block can only ever turn a zone's stretch off.
+    let ticks = format.as_ref().map_or(0, |f| f.ticks);
+    let mut stretch = Stretch::default();
+    let dw_stretch = raw.time_stretch.and_then(parse_time_stretch);
+    if let Some(ts) = &dw_stretch {
+        if ts.amount.is_finite() && ts.amount > 0.0 {
+            let a = f64::from(ts.amount);
+            stretch = Stretch {
+                grain_ms: dw_grain_ms(ts.grain),
+                smooth: dw_smooth(ts.smooth),
+                keep_pitch: true,
+                ..Stretch::default()
+            };
+            if ts.sync {
+                // `Sync`: the amount is a length in ticks (1/4 beat).
+                stretch.mode = StretchMode::Beat;
+                stretch.beats = (a / 4.0).clamp(0.25, 64.0);
+            } else {
+                stretch.mode = StretchMode::Time;
+                stretch.amount = a.clamp(0.25, 4.0);
+            }
+        }
+    }
+    if map_flags & 1 != 0 {
+        // `SY`: re-pitch to the host tempo over the zone's tick length.
+        let beats = if ticks > 0 {
+            f64::from(ticks.min(256)) / 4.0
+        } else if let Some(ts) = &dw_stretch.filter(|t| t.sync && t.amount.is_finite()) {
+            f64::from(ts.amount) / 4.0
+        } else {
+            Stretch::default().beats
+        };
+        stretch.mode = StretchMode::Beat;
+        stretch.beats = beats.clamp(0.25, 64.0);
+        stretch.keep_pitch = false;
+    }
+    let mut slices = Vec::new();
+    if map_flags & 2 != 0 {
+        // `SL`: equal tick-length slices. Playback is not wired up yet
+        // (#44); the markers are kept and the import report says so below.
+        note(
+            notes,
+            "Tick Slice (SL) playback is not supported yet; slice markers were kept",
+        );
+        if ticks >= 2 && len >= 2 {
+            let steps = ticks.min(1024);
+            for k in 1..steps {
+                let pos = (len as u64 * u64::from(k) / u64::from(steps)) as u32;
+                if pos > 0 && (pos as usize) < len && slices.last() != Some(&pos) {
+                    slices.push(pos);
+                }
+            }
+        }
+    }
+
     Ok(Zone {
-        stretch: Default::default(),
+        stretch,
+        slices,
         stretched: None,
         fade_in: 0,
         fade_out: 0,
@@ -852,6 +978,51 @@ mod tests {
             f.extend(v.to_le_bytes());
         }
         chunk(ZONE_FORMAT, &f)
+    }
+    /// Full 25-byte mapping with the heuristic flag byte at offset 17.
+    fn mapping25(
+        root: u8,
+        low: u8,
+        high: u8,
+        lv: u8,
+        hv: u8,
+        gain: f32,
+        pan: f32,
+        flags: u8,
+    ) -> Vec<u8> {
+        let mut m = vec![root, low, high, lv, hv, 0, 0, 0, 0];
+        m.extend(floats(&[gain, pan]));
+        m.push(flags);
+        m.extend([0, 0, 0, 0, 2, 0, 0]);
+        chunk(ZONE_MAPPING, &m)
+    }
+    /// Format block with an explicit tick count at offset 12, no loop.
+    fn format_ticks(frames: u32, channels: u32, ticks: u32, bits: u32) -> Vec<u8> {
+        let mut f = Vec::new();
+        for v in [frames, 0, channels, ticks] {
+            f.extend(v.to_le_bytes());
+        }
+        f.extend((SAMPLE_RATE as f32).to_le_bytes());
+        for v in [0, 0, 0, 0, bits] {
+            f.extend(v.to_le_bytes());
+        }
+        chunk(ZONE_FORMAT, &f)
+    }
+    /// Time-stretch block (tag 505) in the heuristic layout `parse_time_stretch` reads.
+    fn time_stretch(flags: u16, amount: f32, grain: f32, smooth: f32) -> Vec<u8> {
+        let mut t = flags.to_le_bytes().to_vec();
+        t.extend(floats(&[amount, grain, smooth]));
+        chunk(ZONE_TIME_STRETCH, &t)
+    }
+    /// One PCM zone with the given mapping flags, tick count and extra chunks.
+    fn stretch_zone(flags: u8, ticks: u32, frames: usize, extra: &[Vec<u8>]) -> Vec<u8> {
+        let mut parts = vec![
+            mapping25(60, 48, 72, 1, 127, 1.0, 0.5, flags),
+            format_ticks(frames as u32, 1, ticks, 16),
+        ];
+        parts.extend(extra.iter().cloned());
+        parts.push(chunk(ZONE_PCM, &planar(1, frames, 2, GUARD)));
+        zone(&parts)
     }
     fn matrix_slot(source: u16, target: u16, amount: f32) -> Vec<u8> {
         let mut s = Vec::new();
@@ -1182,6 +1353,103 @@ mod tests {
         assert_eq!(p.program.volume_db, 12.0);
         let p = parse(&build(0x26, 1.0, &[z])).unwrap();
         assert_eq!(p.program.volume_db, 0.0);
+    }
+
+    // ---- time stretch / beat sync / tick slice
+
+    #[test]
+    fn time_stretch_percent_imports_as_time_mode() {
+        // Time on, amount 150 %, grain knob 0.5 (105 ms), smooth 0.25.
+        let z = stretch_zone(0, 4, 200, &[time_stretch(1, 1.5, 0.5, 0.25)]);
+        let p = parse(&build(0x26, 1.0, &[z])).unwrap();
+        let s = &p.zones[0].stretch;
+        assert_eq!(s.mode, StretchMode::Time);
+        assert!((s.amount - 1.5).abs() < 1e-9);
+        assert!((s.grain_ms - 105.0).abs() < 1e-9);
+        assert!((s.smooth - 0.25).abs() < 1e-9);
+        assert!(s.keep_pitch);
+        assert!(p.zones[0].slices.is_empty());
+        p.zones[0].validate().unwrap();
+    }
+
+    #[test]
+    fn time_stretch_sync_imports_as_beat_mode() {
+        // Time + Sync on, amount 16 ticks = 4 beats.
+        let z = stretch_zone(0, 4, 200, &[time_stretch(3, 16.0, 0.0, 1.0)]);
+        let p = parse(&build(0x26, 1.0, &[z])).unwrap();
+        let s = &p.zones[0].stretch;
+        assert_eq!(s.mode, StretchMode::Beat);
+        assert!((s.beats - 4.0).abs() < 1e-9);
+        assert!(s.keep_pitch);
+        assert!((s.grain_ms - 10.0).abs() < 1e-9);
+        assert!((s.smooth - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn beat_sync_flag_imports_as_repitch_beat() {
+        // SY (mapping flag bit 0) with 16 ticks in the format block.
+        let z = stretch_zone(1, 16, 200, &[]);
+        let p = parse(&build(0x26, 1.0, &[z])).unwrap();
+        let s = &p.zones[0].stretch;
+        assert_eq!(s.mode, StretchMode::Beat);
+        assert!((s.beats - 4.0).abs() < 1e-9);
+        assert!(!s.keep_pitch);
+        // No pitch-kept buffer is rendered for a re-pitch zone.
+        assert_eq!(p.zones[0].stretch_target(120.0), None);
+    }
+
+    #[test]
+    fn tick_slice_flag_keeps_markers_and_warns() {
+        // SL (mapping flag bit 1), 4 ticks over 400 frames.
+        let z = stretch_zone(2, 4, 400, &[]);
+        let p = parse(&build(0x26, 1.0, &[z])).unwrap();
+        assert_eq!(p.zones[0].stretch.mode, StretchMode::Off);
+        assert_eq!(p.zones[0].slices, vec![100, 200, 300]);
+        assert!(p.report.contains("Tick Slice (SL)"), "{}", p.report);
+        p.zones[0].validate().unwrap();
+    }
+
+    #[test]
+    fn stretch_values_out_of_range_clamp_or_turn_off() {
+        let zone = |extra: Vec<u8>| {
+            let z = stretch_zone(0, 4, 200, &[extra]);
+            parse(&build(0x26, 1.0, &[z])).unwrap().zones.remove(0)
+        };
+        // Amount past the range clamps; knobs clamp to their ends.
+        let z = zone(time_stretch(1, 10.0, 2.0, -1.0));
+        assert_eq!(z.stretch.mode, StretchMode::Time);
+        assert_eq!(z.stretch.amount, 4.0);
+        assert_eq!(z.stretch.grain_ms, 200.0);
+        assert_eq!(z.stretch.smooth, 0.0);
+        z.validate().unwrap();
+        // A non-finite amount turns the whole block off.
+        let z = zone(time_stretch(1, f32::NAN, 0.5, 0.5));
+        assert_eq!(z.stretch.mode, StretchMode::Off);
+        // A truncated block is ignored, never a panic.
+        let short = chunk(ZONE_TIME_STRETCH, &[1, 0, 0]);
+        let z = zone(short);
+        assert_eq!(z.stretch.mode, StretchMode::Off);
+        // A huge tick count still yields bounded, valid slice markers.
+        let z = stretch_zone(2, 1_000_000, 400, &[]);
+        let p = parse(&build(0x26, 1.0, &[z])).unwrap();
+        let z = &p.zones[0];
+        assert!(z.slices.len() <= 1024);
+        assert!(z.slices.windows(2).all(|w| w[0] < w[1]));
+        z.validate().unwrap();
+    }
+
+    #[test]
+    fn old_fixtures_without_stretch_fields_stay_off() {
+        for path in [
+            "tests/fixtures/dwp/test.dwp",
+            "tests/fixtures/multizone/converted/Zones.dwp",
+        ] {
+            let p = read_dwp(Path::new(path)).unwrap();
+            for z in &p.zones {
+                assert_eq!(z.stretch, Stretch::default(), "{path}");
+                assert!(z.slices.is_empty(), "{path}");
+            }
+        }
     }
 
     // ---- sample storage

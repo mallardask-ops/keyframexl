@@ -6,6 +6,12 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 
 ## Unreleased
 
+### Added
+- **DirectWave time stretch on import**: `.dwp` zones now bring their Time
+  Stretch amount and beat-sync tick length, and keep their slice markers,
+  so loop-based presets keep their intended tempo behaviour; slice
+  playback follows in a later release.
+
 ### Changed
 - **Piano roll time-stretch handle**: selecting two or more notes now shows a
   stretch handle at the right edge of the selection so you can proportionally

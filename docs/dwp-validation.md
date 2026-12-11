@@ -60,6 +60,23 @@ KEYFRAMEXL_ARTIFACTS=artifacts/dwp-multizone cargo test multizone_ranges_loops_a
 
 ---
 
+## Time Stretch / Beat Sync / Tick Slice (Issue #30)
+
+`src/dwp.rs` also reads the DirectWave time-stretch fields (Zone → Time Stretch in the manual) and the mapping columns `Ticks`, `Beat Sync (SY)` and `Tick Slice (SL)`:
+
+| Field | Location | Status |
+| --- | --- | --- |
+| `Ticks` | `u32` at offset 12 of the `503` format block | **Confirmed** — the word the zone list shows in its Ticks column (ConvertWithMoss format notes; observed values are small musical lengths, e.g. `4` in this repo's fixtures). 4 ticks = 1 beat. |
+| `Time` / `Sync` / `Amount` / `Grain` / `Smooth` | block `505` (`0x01F9`, 14 bytes): `u16` switches (bit 0 = Time, bit 1 = Sync), then f32 amount, f32 grain knob, f32 smooth | **Heuristic / unconfirmed** — no specimen in this repo (or in the ConvertWithMoss notes, which call `505`/`506` opaque) enables time stretching, so this layout is a best guess. It is only applied when the Time switch is set and the amount is finite and positive; everything is clamped into `Stretch::valid` ranges. |
+| `SY` (Beat Sync) | mapping block `500`, offset 17, bit 0 | **Heuristic / unconfirmed** — same caveat. Maps to `StretchMode::Beat` with `keep_pitch = false` (DirectWave `SY` re-pitches rather than time-stretches). The Beat length comes from `Ticks` (÷4). |
+| `SL` (Tick Slice) | mapping block `500`, offset 17, bit 1 | **Heuristic / unconfirmed** — same caveat. Equal tick-length boundaries are stored in `Zone.slices` and a warning is added to the import report; slice playback itself is tracked in #44 and not wired up yet. |
+
+Precedence when several are set: `SY` wins over the time-stretch block; `Sync` (ticks) wins over a percentage amount inside the block. Re-pitch (`SY`) zones render no stretched buffer yet — the engine branch that changes the playback rate instead of rendering follows with slice playback (#44).
+
+Files without these fields (every fixture in this repo) import with `StretchMode::Off` and no slice markers, byte-for-byte as before. The synthetic cases are covered by unit tests in `src/dwp.rs` (`time_stretch_percent_imports_as_time_mode`, `beat_sync_flag_imports_as_repitch_beat`, `tick_slice_flag_keeps_markers_and_warns`, …) and can be regenerated with `python3 scripts/make_dwp_fixture.py --stretch-out <path>`. **Not yet verified against a real FL Studio preset with time stretching enabled** — a probe file saved from DirectWave with Time/Sync/SY/SL switched on would confirm or correct the `505` layout and the mapping flag byte.
+
+---
+
 ## Unverified Areas & Current Scope
 
 - **Not yet validated against DirectWave directly:** No reference audio renders from Image-Line DirectWave have been compared side by side.

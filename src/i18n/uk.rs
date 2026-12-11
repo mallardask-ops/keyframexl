@@ -1142,6 +1142,7 @@ pub const UK: Strings = Strings {
     smp_stretch_off: "Вимк",
     smp_stretch_time: "Час",
     smp_stretch_beat: "За темпом",
+    smp_slice_note: "Маркери слайсів імпортовано — відтворення слайсів ще немає",
     smp_fk_off: "Вимк",
     smp_fk_lp: "ФНЧ",
     smp_fk_hp: "ФВЧ",

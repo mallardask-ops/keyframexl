@@ -1,7 +1,31 @@
 #!/usr/bin/env python3
 """Create original, redistributable sampler controls and a DirectWave fixture."""
 import argparse, math, pathlib, struct, subprocess, wave
-p=argparse.ArgumentParser();p.add_argument('--converter', required=True);args=p.parse_args()
+p=argparse.ArgumentParser();p.add_argument('--converter', required=False, default=None);p.add_argument('--stretch-out', required=False, default=None, help='also write a synthetic DWP with Time Stretch / Ticks / SY / SL fields to this path');args=p.parse_args()
+
+def chunk(tag,payload):
+ return struct.pack('<III',tag,len(payload),0)+payload
+
+def stretch_fixture():
+ # One mono zone exercising every field the importer reads for E3/#30:
+ # Ticks=16 in the format block, Time Stretch on at 150% (grain knob .5,
+ # smooth .25), SY off, SL on. Layout mirrors src/dwp.rs tests; the 505
+ # block layout and mapping flag byte are heuristic (see docs/dwp-validation.md).
+ frames=400
+ mapping=bytes([60,48,72,1,127,0,0,0,0])+struct.pack('<ff',1.0,.5)+bytes([2,0,0,0,0,2,0,0])
+ fmt=struct.pack('<IIII',frames,0,1,16)+struct.pack('<f',48000.0)+struct.pack('<IIIII',0,0,0,0,16)
+ stretch=struct.pack('<H',1)+struct.pack('<fff',1.5,.5,.25)
+ pcm=b''.join(struct.pack('<h',0 if i<256 or i>=256+frames else round(.25*32767)) for i in range(frames+512))
+ zone=b''.join([chunk(500,mapping),chunk(501,b'stretch'),chunk(503,fmt),chunk(505,stretch),chunk(517,pcm),chunk(4,b'')])
+ master=bytearray(30);master[6:10]=struct.pack('<f',1.0)
+ body=b''.join([chunk(100,bytes(master)),chunk(102,b'Stretch'),chunk(3,zone),chunk(2,b'')])
+ return b'DwPr'+struct.pack('<I',0x26)+bytes(28)+chunk(1,body)
+
+if args.stretch_out:
+ pathlib.Path(args.stretch_out).write_bytes(stretch_fixture())
+ print('wrote',args.stretch_out)
+if not args.converter:
+ raise SystemExit(0 if args.stretch_out else 'nothing to do: pass --converter and/or --stretch-out')
 root=pathlib.Path(__file__).resolve().parents[1]/'tests/fixtures/multizone'
 source=root/'source';source.mkdir(parents=True,exist_ok=True)
 regions=[]

@@ -1142,6 +1142,7 @@ pub const EN: Strings = Strings {
     smp_stretch_off: "Off",
     smp_stretch_time: "Time",
     smp_stretch_beat: "Beat sync",
+    smp_slice_note: "Slice markers imported — slice playback not yet",
     smp_fk_off: "Off",
     smp_fk_lp: "Lowpass",
     smp_fk_hp: "Highpass",

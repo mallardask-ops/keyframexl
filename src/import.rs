@@ -666,6 +666,7 @@ fn read_sfz(path: &Path, text: &str) -> Result<SamplePreset, String> {
             .transpose()?;
         let mut zone = Zone {
             stretch: Default::default(),
+            slices: vec![],
             stretched: None,
             fade_in: 0,
             fade_out: 0,

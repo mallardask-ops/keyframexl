@@ -1616,6 +1616,13 @@ impl App {
                     );
                 }
             });
+            if !z.slices.is_empty() {
+                ui.label(
+                    egui::RichText::new(tr.smp_slice_note)
+                        .font(t::mono(11.0))
+                        .color(t::faint()),
+                );
+            }
         });
 
         // Interactive bendable DAHDSR Amp Envelope.
