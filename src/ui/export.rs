@@ -551,7 +551,9 @@ impl App {
         let min_win = vec2(480.0, 420.0);
         let max_win = vec2(
             (screen.width() - 40.0).max(min_win.x),
-            (screen.height() - 40.0).max(min_win.y),
+            // At most the screen minus the default top offset (90) and a
+            // margin, so the footer stays on screen on short displays.
+            (screen.height() - 120.0).max(min_win.y),
         );
         egui::Window::new(tr.exp_title)
             .id(egui::Id::new("export-window"))

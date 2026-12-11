@@ -10,6 +10,14 @@ impl App {
         let capture = kind.is_some_and(|k| k.starts_with("--capture-"));
         if capture {
             cc.egui_ctx.set_pixels_per_point(1.0);
+            if let Ok(v) = std::env::var("KFXL_CAPTURE_UI_SCALE")
+                && let Ok(scale) = v.parse::<f32>()
+                && scale.is_finite()
+            {
+                cc.egui_ctx.set_zoom_factor(
+                    scale.clamp(crate::settings::UI_SCALE_MIN, crate::settings::UI_SCALE_MAX),
+                );
+            }
             // Capture runs record takes too: keep them out of the user's music folder.
             let _ = record::CAPTURE_RECORDINGS
                 .set(std::env::temp_dir().join("keyframexl-capture-recordings"));
