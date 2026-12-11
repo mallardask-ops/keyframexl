@@ -128,8 +128,11 @@ pub(super) fn stage_panel(
             }
         });
 
-        // Master waveform well with live playhead.
-        let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click());
+        // Master waveform well with live playhead. Click auditions; dragging
+        // it out writes the rendered sound to the drag cache and reuses the
+        // ordinary file-drag path onto the Playlist or Channel Rack.
+        let (r, resp) =
+            ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::click_and_drag());
         let painter = ui.painter();
         let well = kit::sunken(painter, r, 6.0).shrink(4.0);
         wave(painter, well, &sound.rendered.frames, t::enc_white());
@@ -140,7 +143,13 @@ pub(super) fn stage_panel(
                 Stroke::new(1.5_f32, t::text()),
             );
         }
-        if resp.on_hover_text(tr.forge_click_to_hear).clicked() {
+        let resp = resp.on_hover_text(tr.forge_click_to_hear);
+        if resp.drag_started()
+            && let Some(path) = super::forge_drag_wav(&sound.rendered, &p.name)
+        {
+            egui::DragAndDrop::set_payload(ui.ctx(), crate::ui::files::FileDrag(path));
+        }
+        if resp.clicked() {
             out.play = true;
         }
 

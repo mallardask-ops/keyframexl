@@ -6,7 +6,6 @@ automation.rs: {:.1} kHz
 automation.rs: {v:.1} BPM
 browser.rs: KeyFrame Tide ({})
 browser.rs: Libraries
-browser.rs: Packs
 browser.rs: Recorded
 browser.rs: Rendered
 deck.rs: 120.0 BPM
