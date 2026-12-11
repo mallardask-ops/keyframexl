@@ -27,6 +27,8 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 - **Deck toggle icons**: Metronome, Count-in and Wait for input now use the
   same Phosphor icon set as the typing-keyboard and Multilink keys, so the
   five transport toggles read as one bank.
+- **Project page**: refreshed the README — same honest vibecoded intro and
+  full feature/shortcut reference, now with build/license badges up top.
 - **Welcome screen**: rebuilt as a compact startup console with a single
   *New project* action, a scannable recent-projects rail, searchable
   templates, genres, Tide presets and Forge sounds, and no redundant

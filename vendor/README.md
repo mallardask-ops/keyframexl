@@ -3,7 +3,7 @@
 Local copies of upstream crates that KeyFrameXL patches. Each entry says what
 was changed and why. See docs/development.md §1 for the rules.
 
-This list is being filled in; changes made before 2026-11-23 are not all
+This list is incomplete: changes made before 2026-11-23 are not all
 recorded yet.
 
 ## egui_dock (0.16)

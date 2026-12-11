@@ -2,6 +2,15 @@
   <img src="assets/icon.svg" width="84" height="84" alt="KeyFrameXL icon">
   <h1>KeyFrameXL</h1>
   <p>Native pattern-based music sequencer and audio workstation for Linux and Windows, written in Rust</p>
+
+<!-- readme-gen:start:badges -->
+<p>
+  <a href="https://github.com/mallardask-ops/keyframexl/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/mallardask-ops/keyframexl/ci.yml?style=flat-square&logo=githubactions&logoColor=white" alt="CI"></a>
+  <img src="https://img.shields.io/github/license/mallardask-ops/keyframexl?style=flat-square" alt="License: MIT">
+  <img src="https://img.shields.io/badge/version-0.2.2--dev-informational?style=flat-square" alt="Version 0.2.2-dev">
+  <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows-lightgrey?style=flat-square" alt="Platform: Linux and Windows">
+</p>
+<!-- readme-gen:end:badges -->
 </div>
 
 > [!IMPORTANT]
@@ -18,7 +27,7 @@ KeyFrameXL is built with `eframe`/`egui` + `egui_dock`, inspired by classic patt
 | ![KeyFrame Tide synth on the Wide Pad preset](docs/screenshots/tide.png) | ![Forge game-sound designer on the Charge recipe](docs/screenshots/forge.png) |
 | ![Sampler with two looping zones](docs/screenshots/sampler.png) | ![Welcome screen, Genres tab](docs/screenshots/genres.png) |
 
-All screenshots show the built-in demo song (`keyframexl write-demo demo.kfxl`; `keyframexl render-demo-song demo.wav` renders it, and a `.ogg` output name renders the same song as Ogg Vorbis) and are retaken with `scripts/ux/shots.sh` (`--2x` for 2× captures into `docs/screenshots/2x/`). Release archives also bundle the rendered song as `keyframexl-demo.ogg`, published standalone next to the app archives.
+All screenshots show the built-in demo song (`keyframexl write-demo demo.kfxl`; `keyframexl render-demo-song demo.wav` renders it, and a `.ogg` output name renders the same song as Ogg Vorbis) and are captured with `scripts/ux/shots.sh` (`--2x` for 2× captures into `docs/screenshots/2x/`). Release archives also bundle the rendered song as `keyframexl-demo.ogg`, published standalone next to the app archives.
 
 ## Features
 
@@ -142,13 +151,15 @@ cargo run -- plugin-scan
 
 ## Project Structure
 
+<!-- readme-gen:start:tree -->
 ```text
 assets/          App icon, brand lockup SVG, Windows Inno Setup script, bundled IBM Plex fonts
 docs/            User manual (EN/UK), feature guides (Forge, Vocal, UI rules, roadmap, DWP validation)
 scripts/         Fixture generators and live/UX helper scripts
 src/
   bridge/        Out-of-process CLAP / VST3 / VST2 plugin host & cross-OS IPC (Linux shm/futex, Windows pipes/events)
-  clap/          Native CLAP 1.2 C ABI loader & host callbacks
+  engine/        Shared real-time & offline audio engine (lock-free rtrb param queue)
+  flp/           FL Studio .flp project importer
   forge/         Procedural game SFX synthesizer & batch exporter
   fx/            32 built-in native audio effects + presets
   i18n/          English & Ukrainian UI localization
@@ -157,14 +168,14 @@ src/
   ui/            egui/eframe shell, dockable editors, welcome screen, custom widgets
   vocal/         UTAU voicebank parser, lyric mapper, WORLD vocoder renderer
   dwp.rs         Native DirectWave .dwp preset & sample parser
-  engine.rs      Shared real-time & offline audio engine (lock-free rtrb param queue)
-  flp.rs         FL Studio .flp project importer
   sampler.rs     Multi-zone sampler engine (DirectWave DSP, round-robin, per-voice FX)
   synth.rs       KeyFrame Tide synthesizer
   updater.rs     GitHub Releases update checker and in-place self-installer (.tar.gz / .zip)
+  clap.rs        Native CLAP 1.2 C ABI loader & host callbacks
 tests/           Integration tests and audio fixtures
 vendor/          Patched or vendored dependencies (egui_dock, vst3-host, winit, Signalsmith Stretch)
 ```
+<!-- readme-gen:end:tree -->
 
 ## Documentation
 

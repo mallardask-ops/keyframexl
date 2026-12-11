@@ -37,7 +37,7 @@ run, or starting FL failed. Rows: FL Studio, notes port, FL listens (the
 port has a subscriber other than PipeWire), sound sink, flow, measured
 delay, gaps and queue.
 
-*Reconnect* makes the relay and the sink again and moves FL's streams; it
+*Reconnect* recreates the relay and the sink, moves FL's streams, and
 says when FL must be restarted. Only one link channel is allowed: FL plays
 only its selected channel, so a second link would double the sound.
 
