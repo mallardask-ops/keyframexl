@@ -187,6 +187,20 @@ jobs:
           if (-not $hdr) { throw "asiodrivers.h not found in ASIO SDK archive" }
           $root = $hdr.Directory.Parent.FullName
           "CPAL_ASIO_DIR=$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          # Newer ASIO SDK: host/asiodrivers.h does #include "host/pc/asiolist.h",
+          # so the SDK root itself must be on the include search path. asio-sys
+          # only passes host/, common/ and host/pc/ to cl.exe via cc-rs, so add
+          # the root for MSVC (CXXFLAGS, target spelled both ways cc-rs looks
+          # up) and for clang/bindgen. $root is under $env:RUNNER_TEMP (no
+          # spaces), so the flags need no quoting. bindgen parses
+          # BINDGEN_EXTRA_CLANG_ARGS with shlex, which would treat Windows
+          # backslashes as escapes and strip them, so pass a forward-slash
+          # copy; MSVC 14.52 yvals_core.h (STL1000) also rejects the
+          # preinstalled Clang < 22 without the mismatch macro below.
+          "CXXFLAGS_x86_64-pc-windows-msvc=/I$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CXXFLAGS_x86_64_pc_windows_msvc=/I$root" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $rootPosix = $root -replace '\\', '/'
+          "BINDGEN_EXTRA_CLANG_ARGS=-I$rootPosix -D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
       - name: Test
         run: cargo test --locked
