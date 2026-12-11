@@ -29,7 +29,7 @@ Every screen and control should pass four checks:
 
 ## 2. Color Tokens (`src/theme.rs`)
 
-All colors live in `src/theme.rs`. Dark is the primary studio theme (Light is the planned secondary theme).
+All colors live in `src/theme.rs`. Dark is the primary studio theme (Light is the secondary theme).
 
 | Role | Tokens |
 | --- | --- |
