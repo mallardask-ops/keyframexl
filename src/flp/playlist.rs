@@ -38,7 +38,7 @@ impl Item {
     }
 
     /// An audio clip's start in its sample, in seconds.
-    fn audio_start(&self, seconds_per_tick: f64) -> f64 {
+    pub(super) fn audio_start(&self, seconds_per_tick: f64) -> f64 {
         self.window_secs(self.start_offset as u32, seconds_per_tick)
     }
 
