@@ -623,10 +623,17 @@ impl eframe::App for App {
         self.updater_frame(ctx);
         self.welcome_frame(ctx);
         // egui's own Ctrl+= / Ctrl+− have no limits; keep the layout usable.
+        // Captures may request a density up to 4 (KFXL_CAPTURE_PPP), which
+        // is a zoom_factor on a scale-1 output, so allow it there.
         use crate::settings::{UI_SCALE_MAX, UI_SCALE_MIN};
+        let max = if self.capture.is_some() {
+            4.0
+        } else {
+            UI_SCALE_MAX
+        };
         let z = ctx.zoom_factor();
-        if !(UI_SCALE_MIN..=UI_SCALE_MAX).contains(&z) {
-            ctx.set_zoom_factor(z.clamp(UI_SCALE_MIN, UI_SCALE_MAX));
+        if !(UI_SCALE_MIN..=max).contains(&z) {
+            ctx.set_zoom_factor(z.clamp(UI_SCALE_MIN, max));
         }
         // Whatever changed the size (keys, VIEW menu), Settings remember it.
         let z = ctx.zoom_factor();

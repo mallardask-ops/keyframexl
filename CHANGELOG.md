@@ -43,6 +43,8 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   projects no longer rebuilds mixer effects or replans singing voices on
   every step, so parameter drags stay smooth while real effect, note and
   lyric changes still apply immediately.
+- **Screenshots**: the README captures are refreshed in English and now
+  include a true 2× HiDPI set alongside the 1× dark and light shots.
 
 ### Fixed
 - Effects on pause: mixer and synth effect tails (reverb, delay, chorus, etc.)

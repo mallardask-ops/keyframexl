@@ -9,15 +9,40 @@ impl App {
         let kind = args.get(1).map(String::as_str);
         let capture = kind.is_some_and(|k| k.starts_with("--capture-"));
         if capture {
-            cc.egui_ctx.set_pixels_per_point(1.0);
-            if let Ok(v) = std::env::var("KFXL_CAPTURE_UI_SCALE")
-                && let Ok(scale) = v.parse::<f32>()
-                && scale.is_finite()
-            {
-                cc.egui_ctx.set_zoom_factor(
-                    scale.clamp(crate::settings::UI_SCALE_MIN, crate::settings::UI_SCALE_MAX),
-                );
-            }
+            // KFXL_CAPTURE_PPP=N: physical pixels per point (default 1,
+            // clamped to 0.5..=4). shots.sh --2x pairs a doubled
+            // KFXL_CAPTURE_SIZE with PPP=2, so the logical layout stays
+            // the 1x one and only the pixel density doubles (egui derives
+            // pixels_per_point = zoom_factor * native_pixels_per_point).
+            // KFXL_CAPTURE_UI_SCALE, when set, additionally zooms the UI.
+            let ppp = std::env::var("KFXL_CAPTURE_PPP")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .map_or(1.0, |v| v.clamp(0.5, 4.0));
+            let ui_scale = std::env::var("KFXL_CAPTURE_UI_SCALE")
+                .ok()
+                .and_then(|v| v.parse::<f32>().ok())
+                .filter(|v| v.is_finite())
+                .map_or(1.0, |v| {
+                    v.clamp(crate::settings::UI_SCALE_MIN, crate::settings::UI_SCALE_MAX)
+                });
+            // Write the zoom into the options directly instead of
+            // set_pixels_per_point/set_zoom_factor: those apply at the next
+            // pass, and a first pass at zoom 1 (doubled logical size) would
+            // seed dock window rects, the roll view and modal areas that
+            // are never recomputed. App::new runs before the first pass,
+            // so this makes frame 1 already use the capture density. The
+            // native scale is not known yet (no input yet) and is assumed
+            // 1, as set_pixels_per_point does; the virtual output is
+            // scale 1.
+            let native = cc.egui_ctx.native_pixels_per_point().unwrap_or(1.0);
+            let zoom = ppp * ui_scale / native;
+            cc.egui_ctx.options_mut(|o| o.zoom_factor = zoom);
+            // Debug builds paint orange "Unaligned" boxes; captures must not.
+            #[cfg(debug_assertions)]
+            cc.egui_ctx
+                .all_styles_mut(|s| s.debug.show_unaligned = false);
             // Capture runs record takes too: keep them out of the user's music folder.
             let _ = record::CAPTURE_RECORDINGS
                 .set(std::env::temp_dir().join("keyframexl-capture-recordings"));
