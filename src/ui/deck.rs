@@ -862,19 +862,14 @@ impl App {
             true,
             tr.deck_metronome,
             |p, face, ink| {
-                let c = face.center() + vec2(0.0, 1.0);
                 let ink = if g.metronome { ink } else { t::faint() };
-                let s = Stroke::new(1.5_f32, ink);
-                p.add(Shape::closed_line(
-                    vec![
-                        c + vec2(-4.0, -9.0),
-                        c + vec2(4.0, -9.0),
-                        c + vec2(8.0, 9.0),
-                        c + vec2(-8.0, 9.0),
-                    ],
-                    s,
-                ));
-                p.line_segment([c + vec2(0.0, 6.0), c + vec2(6.0, -7.0)], s);
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::METRONOME,
+                    t::icon(18.0),
+                    ink,
+                );
                 lamp(p, face, g.metronome);
             },
         );
@@ -899,17 +894,18 @@ impl App {
             true,
             tr.deck_count_in,
             |p, face, ink| {
-                let c = face.center() + vec2(0.0, 1.5);
                 let ink = if g.count_in || counting {
                     if blink { t::ok() } else { ink }
                 } else {
                     t::faint()
                 };
-                let s = Stroke::new(1.5_f32, ink);
-                p.circle_stroke(c, 8.0, s);
-                p.line_segment([c + vec2(-2.5, -11.5), c + vec2(2.5, -11.5)], s);
-                p.line_segment([c, c + vec2(0.0, -5.0)], s);
-                p.line_segment([c, c + vec2(4.0, 2.0)], s);
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::TIMER,
+                    t::icon(18.0),
+                    ink,
+                );
                 lamp(p, face, g.count_in);
             },
         );
@@ -966,23 +962,18 @@ impl App {
             true,
             tr.deck_wait_input,
             |p, face, ink| {
-                let c = face.center() + vec2(0.0, 1.0);
                 let ink = if g.wait_input || waiting {
                     if blink { t::ok() } else { ink }
                 } else {
                     t::faint()
                 };
-                let s = Stroke::new(1.5_f32, ink);
-                p.line_segment([c + vec2(-6.0, -9.0), c + vec2(6.0, -9.0)], s);
-                p.line_segment([c + vec2(-6.0, 9.0), c + vec2(6.0, 9.0)], s);
-                p.add(Shape::line(
-                    vec![c + vec2(-5.0, -9.0), c + vec2(5.0, 9.0)],
-                    s,
-                ));
-                p.add(Shape::line(
-                    vec![c + vec2(5.0, -9.0), c + vec2(-5.0, 9.0)],
-                    s,
-                ));
+                p.text(
+                    face.center(),
+                    Align2::CENTER_CENTER,
+                    egui_phosphor::regular::HOURGLASS,
+                    t::icon(18.0),
+                    ink,
+                );
                 lamp(p, face, g.wait_input);
             },
         );
@@ -1039,7 +1030,7 @@ impl App {
                     face.center(),
                     Align2::CENTER_CENTER,
                     egui_phosphor::regular::KEYBOARD,
-                    t::icon(17.0),
+                    t::icon(18.0),
                     ink,
                 );
                 lamp(p, face, on);
@@ -1069,7 +1060,7 @@ impl App {
                     face.center(),
                     Align2::CENTER_CENTER,
                     egui_phosphor::regular::SLIDERS_HORIZONTAL,
-                    t::icon(17.0),
+                    t::icon(18.0),
                     ink,
                 );
                 lamp(p, face, on);
@@ -1108,7 +1099,7 @@ impl App {
                         face.center(),
                         Align2::CENTER_CENTER,
                         egui_phosphor::regular::ARROW_COUNTER_CLOCKWISE,
-                        t::icon(15.0),
+                        t::icon(16.0),
                         ink,
                     );
                 },
@@ -1132,7 +1123,7 @@ impl App {
                         face.center(),
                         Align2::CENTER_CENTER,
                         egui_phosphor::regular::ARROW_CLOCKWISE,
-                        t::icon(15.0),
+                        t::icon(16.0),
                         ink,
                     );
                 },
@@ -1156,7 +1147,7 @@ impl App {
                         face.center(),
                         Align2::CENTER_CENTER,
                         egui_phosphor::regular::FLOPPY_DISK,
-                        t::icon(15.0),
+                        t::icon(16.0),
                         ink,
                     );
                     if dirty {
@@ -1221,7 +1212,7 @@ impl App {
                     face.center(),
                     Align2::CENTER_CENTER,
                     egui_phosphor::regular::SPEAKER_SLASH,
-                    t::icon(15.0),
+                    t::icon(16.0),
                     ink,
                 );
             },
