@@ -1223,13 +1223,11 @@ impl App {
         if let Some(sound) = self.forge_sound_mut(id) {
             sound.refresh();
         }
-        let (name, rendered) = match self.song.instrument(id) {
-            Some(inst) => match &inst.kind {
-                InstrumentKind::Forge { sound } => (inst.name.clone(), sound.rendered.clone()),
-                _ => return None,
-            },
-            None => return None,
+        let inst = self.song.instrument(id)?;
+        let InstrumentKind::Forge { sound } = &inst.kind else {
+            return None;
         };
+        let (name, rendered) = (inst.name.clone(), sound.rendered.clone());
         forge_drag_wav(&rendered, &name)
     }
 
