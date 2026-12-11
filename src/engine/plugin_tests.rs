@@ -2,9 +2,7 @@ use super::*;
 use crate::fx::FxSlot;
 use crate::plugin::{Instance, PluginEvent, TestGain, TestSynth, share};
 use crate::sampler::SamplePreset;
-use crate::sequence::{
-    BAR, InstrumentKind, Note, Pattern, PluginRef, STEP, Song, seconds_per_step,
-};
+use crate::sequence::{BAR, InstrumentKind, Note, Pattern, PluginRef, STEP, Song};
 
 fn plugin_song() -> (Song, u64, u64) {
     let mut song = Song::default();

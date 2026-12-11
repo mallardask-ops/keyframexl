@@ -2,8 +2,7 @@ use super::automation::{SMOOTH_TAU_SEC, smooth_alpha};
 use super::voices::{Source, Voice};
 use super::*;
 use crate::sampler::{
-    Adsr, FilterKind, LoopMode, ModSource, ModTarget, PlayMode, Program, ProgramFx, SamplePreset,
-    TriggerMode, Zone, ZoneParams,
+    Adsr, FilterKind, LoopMode, PlayMode, Program, SamplePreset, Zone, ZoneParams,
 };
 use crate::sequence::{
     BAR, Instrument, InstrumentKind, Note, Pattern, Song, loop_bounds, loop_frames,
