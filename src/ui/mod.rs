@@ -55,6 +55,7 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
 pub const DECK_H: f32 = deck::ROW1_H + deck::ROW2_H;
 pub const BROWSER_W: f32 = 208.0;
 pub const STATUS_H: f32 = 28.0;
@@ -3792,7 +3793,7 @@ impl eframe::App for App {
             .show_separator_line(false)
             .show(ctx, |ui| self.main_menu(ui));
         egui::TopBottomPanel::top("deck")
-            .exact_height(DECK_H)
+            .exact_height(crate::settings::deck_height(&self.settings.general.deck))
             .frame(egui::Frame::new().fill(t::side()))
             .show_separator_line(false)
             .show(ctx, |ui| self.deck(ui));

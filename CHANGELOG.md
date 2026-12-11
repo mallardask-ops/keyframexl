@@ -11,6 +11,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   *New project* action, a scannable recent-projects rail, searchable
   templates, genres, Tide presets and Forge sounds, and no redundant
   *Continue* dialog footer.
+- **Customisable deck**: hide, reorder and move the blocks under the main
+  menu between the two rows (Settings → General → *Deck*, VIEW → *Deck*, or
+  right-click the deck), with Full / Compact presets. Hiding the whole
+  second row gives its 34 px back to the workspace.
 - **Piano roll time-stretch handle**: selecting two or more notes now shows a
   stretch handle at the right edge of the selection so you can proportionally
   stretch or compress the phrase along the timeline (snaps to the grid; hold

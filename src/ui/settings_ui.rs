@@ -4,7 +4,7 @@
 use super::{App, Cmd, Tab, Tone, kit};
 use crate::i18n::fill;
 use crate::midi_in::Event;
-use crate::settings::{BUFFERS, RATES, Settings, VelocityCurve};
+use crate::settings::{BUFFERS, DeckBlock, DeckSettings, RATES, Settings, VelocityCurve};
 use crate::theme as t;
 use eframe::egui::{self, Align2, RichText, vec2};
 use keyframexl::sequence::{BAR, MAX_BARS, Note, STEP, Tick};
@@ -1439,6 +1439,7 @@ fn general_page(ui: &mut egui::Ui, s: &mut Settings, checking_updates: bool) -> 
             kit_switch(ui, &mut s.general.system_title_bar);
         });
     });
+    deck_card(ui, s);
     card(ui, tr.set_card_projects, |ui| {
         row(
             ui,
@@ -1515,6 +1516,106 @@ fn general_page(ui: &mut egui::Ui, s: &mut Settings, checking_updates: bool) -> 
         });
     });
     check_now
+}
+
+/// Settings → General → «Deck»: visibility switches and keyboard-friendly
+/// reorder buttons for the blocks under the main menu. No drag-only
+/// controls (see `docs/ui-rules.md`): every row has ▲/▼ and row-transfer
+/// buttons that take keyboard focus.
+fn deck_card(ui: &mut egui::Ui, s: &mut Settings) {
+    let tr = crate::i18n::strings(s.general.language);
+    card(ui, tr.set_card_deck, |ui| {
+        ui.horizontal(|ui| {
+            if kit::tool_button(ui, tr.deck_preset_full, kit::Kind::Ghost, true).clicked() {
+                s.general.deck = DeckSettings::full();
+            }
+            if kit::tool_button(ui, tr.deck_preset_compact, kit::Kind::Ghost, true).clicked() {
+                s.general.deck = DeckSettings::compact();
+            }
+            if kit::tool_button(ui, tr.deck_preset_reset, kit::Kind::Ghost, true).clicked() {
+                s.general.deck = DeckSettings::default();
+            }
+        });
+        ui.label(
+            RichText::new(tr.deck_card_hint)
+                .font(t::sans(12.0))
+                .color(t::faint()),
+        );
+        let row1_blocks = s.general.deck.row1.clone();
+        let row2_blocks = s.general.deck.row2.clone();
+        for (row2, blocks) in [(false, row1_blocks), (true, row2_blocks)] {
+            ui.label(
+                RichText::new(if row2 { tr.deck_row2 } else { tr.deck_row1 })
+                    .font(t::medium(13.0))
+                    .color(t::text()),
+            );
+            let last = blocks.len().saturating_sub(1);
+            for (i, block) in blocks.into_iter().enumerate() {
+                deck_block_row(ui, s, tr, block, row2, i == 0, i == last);
+            }
+        }
+        s.general.deck.normalise();
+    });
+}
+
+/// One deck block in the Deck card: a visibility switch (or a «Pinned»
+/// note for Transport), ▲/▼ to reorder within the row, and a button to
+/// move the block to the other row.
+fn deck_block_row(
+    ui: &mut egui::Ui,
+    s: &mut Settings,
+    tr: &crate::i18n::Strings,
+    block: DeckBlock,
+    row2: bool,
+    first: bool,
+    last: bool,
+) {
+    ui.horizontal(|ui| {
+        if block.is_pinned() {
+            ui.label(
+                RichText::new(tr.deck_pinned)
+                    .font(t::sans(12.0))
+                    .color(t::faint()),
+            );
+        } else {
+            let mut on = s.general.deck.is_visible(block);
+            if kit_switch(ui, &mut on) {
+                s.general.deck.set_visible(block, on);
+            }
+        }
+        ui.label(
+            RichText::new(tr.deck_block_label(block))
+                .font(t::sans(13.0))
+                .color(t::text()),
+        );
+        if block == DeckBlock::Lcd {
+            ui.label(
+                RichText::new(tr.deck_lcd_no_position)
+                    .font(t::sans(12.0))
+                    .color(t::faint()),
+            );
+        }
+        if kit::tool_button(ui, "▲", kit::Kind::Ghost, !first)
+            .on_hover_text(tr.deck_move_up)
+            .clicked()
+        {
+            s.general.deck.move_block(block, -1);
+        }
+        if kit::tool_button(ui, "▼", kit::Kind::Ghost, !last)
+            .on_hover_text(tr.deck_move_down)
+            .clicked()
+        {
+            s.general.deck.move_block(block, 1);
+        }
+        let to_other = if row2 {
+            tr.deck_move_row1
+        } else {
+            tr.deck_move_row2
+        };
+        if kit::tool_button(ui, to_other, kit::Kind::Ghost, !block.is_pinned()).clicked() {
+            s.general.deck.move_to_row(block, !row2);
+        }
+    });
 }
 
 /// Width of the section list on the left.

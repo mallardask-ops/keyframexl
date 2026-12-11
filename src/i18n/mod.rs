@@ -179,6 +179,15 @@ define_strings! {
         deck_record, deck_rec_on_tip, deck_rec_off_tip,
         lcd_bar, lcd_step,
         deck_tempo_up, deck_tempo_down, deck_tempo_step_tip, deck_tempo_field_tip,
+        // Customisable deck blocks
+        deck_block_transport, deck_block_mode, deck_block_lcd, deck_block_tap,
+        deck_block_toggles, deck_block_meters, deck_block_monitor, deck_block_windows,
+        deck_block_snap, deck_block_pattern, deck_block_hint,
+        deck_row1, deck_row2, deck_pinned, deck_move_up, deck_move_down,
+        deck_move_row1, deck_move_row2,
+        deck_preset_full, deck_preset_compact, deck_preset_reset, deck_preset_applied,
+        deck_customize, deck_lcd_no_position, set_card_deck, deck_card_hint,
+        view_deck,
         untitled, unsaved,
         // Tools & snap labels
         tool_draw, tool_paint, tool_delete, tool_mute, tool_slice, tool_select, tool_zoom, tool_slide,
@@ -783,6 +792,23 @@ impl Strings {
             crate::settings::DeckMonitor::Off => self.monitor_off,
             crate::settings::DeckMonitor::Scope => self.monitor_scope,
             crate::settings::DeckMonitor::Spectrum => self.monitor_spectrum,
+        }
+    }
+
+    pub fn deck_block_label(&self, block: crate::settings::DeckBlock) -> &'static str {
+        use crate::settings::DeckBlock as B;
+        match block {
+            B::Transport => self.deck_block_transport,
+            B::Mode => self.deck_block_mode,
+            B::Lcd => self.deck_block_lcd,
+            B::Tap => self.deck_block_tap,
+            B::Toggles => self.deck_block_toggles,
+            B::Meters => self.deck_block_meters,
+            B::Monitor => self.deck_block_monitor,
+            B::Windows => self.deck_block_windows,
+            B::Snap => self.deck_block_snap,
+            B::Pattern => self.deck_block_pattern,
+            B::Hint => self.deck_block_hint,
         }
     }
 
