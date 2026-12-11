@@ -39,6 +39,10 @@ Playing a note on a Forge channel triggers the rendered sound: **C5** plays at i
 8. **WYSIWYG & Sound Pack Export (`Export` tab):**
    - Exports the exact auditioned variations for the current channel — or batch-exports **all Forge channels in the project** as a **Sound Pack**.
    - Supports **WAV 16-bit**, **WAV 24-bit**, and **OGG** at **48 / 44.1 kHz**, **Stereo / Mono**, **As mixed / −1 dB peak / −14 LUFS** loudness targets, and custom filename templates (`{name}_{nn}`). Leading silence is trimmed on one-shots and preserved on seamless loops.
+   - Every export also writes **`manifest.json`** and **`README.txt`** beside the audio: pack format and app version, audio format/sample rate/channels, the loudness target, the license line, and per sound its category, seamless-loop flag, and every file's index, duration, peak (dBFS) and integrated loudness (LUFS). Sounds and files are sorted, so re-exporting the same pack yields a byte-identical manifest.
+9. **Packs in the Browser & Render to Playlist:**
+   - The Browser's **Packs** section lists this project's Forge sounds — click to audition, drag onto the Channel Rack or Playlist, or right-click → **→ Playlist** — and the exported packs under `~/Music/KeyFrameXL/Packs`, each headed with its manifest's sample rate, channel count and format when present. Pack files audition and drag exactly like any other browser sample.
+   - **→ Playlist** (and dragging the master waveform out of Forge) renders the sound exactly as auditioned — the same frames, bit for bit — as an audio clip on a free Playlist track at the current playhead.
 
 ---
 
@@ -55,7 +59,7 @@ Playing a note on a Forge channel triggers the rendered sound: **C5** plays at i
 | `src/forge/recipes.rs` | The 51 built-in `Recipe` entries, category levelling, and legacy style compatibility. |
 | `src/forge/library.rs` | Rebuilt recipe catalogue using Modal, Grain, FM/Unison, Stereo Noise, Pan curves, and Seamless Loops. |
 | `src/forge/mutate.rs` | Deterministic variations & mutations respecting `Layer::locked`, plus `variation_at` single-slot rerolls. |
-| `src/forge/export.rs` | WYSIWYG `export_patches`, batch `export_sound_pack`, Lanczos resampling, peak/LUFS loudness targets, 16/24-bit WAV & OGG encoding. |
+| `src/forge/export.rs` | WYSIWYG `export_patches`, batch `export_sound_pack`, Lanczos resampling, peak/LUFS loudness targets, 16/24-bit WAV & OGG encoding, and the deterministic pack `manifest.json` + `README.txt` (`PackManifest`, `pack_readme`). |
 | `src/ui/forge/` | Modular Studio UI (`mod.rs`, `timeline.rs`, `inspector.rs`, `curves.rs`, `tabs.rs`). |
 
 ---

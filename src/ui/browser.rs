@@ -71,6 +71,15 @@ pub(crate) fn matches(query: &str, name: &str) -> bool {
     name.to_lowercase().contains(&query.trim().to_lowercase())
 }
 
+/// Where exported sound packs live: `~/Music/KeyFrameXL/Packs`.
+pub(super) fn packs_dir() -> PathBuf {
+    dirs::audio_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_default()
+        .join("KeyFrameXL")
+        .join("Packs")
+}
+
 fn width_path() -> Option<PathBuf> {
     Some(dirs::config_dir()?.join("keyframexl").join("browser-width"))
 }
@@ -601,8 +610,8 @@ impl App {
                                 });
                         }
                     });
+                self.forge_packs_section(ui, &q);
                 for (title, path) in [
-                    (tr.browser_packs, "Packs"),
                     (tr.browser_libraries, "Libraries"),
                     (tr.browser_recorded, "Recorded"),
                     (tr.browser_rendered, "Rendered"),
@@ -819,6 +828,198 @@ impl App {
                 });
             i = j;
         }
+    }
+
+    /// Audition a project Forge channel's rendered sound in place (the same
+    /// preview voice a previewed file uses).
+    fn preview_forge_sound(&mut self, id: u64) {
+        let rendered = {
+            let Some(inst) = self.song.instruments.iter_mut().find(|i| i.id == id) else {
+                return;
+            };
+            match &mut inst.kind {
+                keyframexl::sequence::InstrumentKind::Forge { sound } => {
+                    sound.refresh();
+                    sound.rendered.clone()
+                }
+                _ => return,
+            }
+        };
+        self.preview_rx = None;
+        if let Some(audio) = &self.audio {
+            audio
+                .preview_done
+                .store(false, std::sync::atomic::Ordering::Relaxed);
+            audio
+                .preview
+                .store(Some(std::sync::Arc::new(crate::audio::Preview {
+                    frames: std::sync::Arc::new(rendered.frames.clone()),
+                    rate: rendered.rate,
+                    looping: false,
+                })));
+        }
+        self.previewing = Some(PathBuf::from(format!("forge:{id}")));
+    }
+
+    /// The Browser's **Packs** source: this project's Forge sounds (click to
+    /// audition, drag to the Channel Rack / Playlist, right-click to render
+    /// to the Playlist) and the exported sound packs on disk, named by their
+    /// `manifest.json` metadata when one is present.
+    fn forge_packs_section(&mut self, ui: &mut Ui, q: &str) {
+        let tr = self.tr();
+        egui::CollapsingHeader::new(RichText::new(tr.browser_packs).font(t::sans(13.0)))
+            .id_salt("browser-forge-packs")
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(tr.browser_packs_project)
+                        .font(t::sans(12.0))
+                        .color(t::muted()),
+                );
+                let forge: Vec<(u64, String)> = self
+                    .song
+                    .instruments
+                    .iter()
+                    .filter_map(|i| match &i.kind {
+                        keyframexl::sequence::InstrumentKind::Forge { .. } => {
+                            Some((i.id, i.name.clone()))
+                        }
+                        _ => None,
+                    })
+                    .filter(|(_, name)| matches(q, name))
+                    .collect();
+                if forge.is_empty() && q.trim().is_empty() {
+                    ui.label(
+                        RichText::new(tr.browser_pack_none_project)
+                            .font(t::sans(12.0))
+                            .color(t::faint()),
+                    );
+                }
+                let mut hear: Option<u64> = None;
+                let mut to_playlist: Option<u64> = None;
+                let mut to_rack: Option<u64> = None;
+                for (fid, name) in &forge {
+                    let r = ui.add(
+                        egui::Label::new(RichText::new(name.clone()).font(t::sans(13.0)))
+                            .selectable(false)
+                            .sense(egui::Sense::click_and_drag()),
+                    );
+                    if r.drag_started()
+                        && let Some(path) = self.forge_drag_path(*fid)
+                    {
+                        egui::DragAndDrop::set_payload(ui.ctx(), FileDrag(path));
+                    }
+                    if r.dragged()
+                        && let Some(pos) = ui.ctx().pointer_interact_pos()
+                    {
+                        Self::paint_drag_ghost(ui.ctx(), pos, name);
+                    }
+                    if r.clicked() {
+                        hear = Some(*fid);
+                    }
+                    r.context_menu(|ui| {
+                        super::kit::menu_style(ui);
+                        if ui.button(tr.forge_play).clicked() {
+                            hear = Some(*fid);
+                            ui.close_menu();
+                        }
+                        if ui.button(tr.forge_to_playlist_btn).clicked() {
+                            to_playlist = Some(*fid);
+                            ui.close_menu();
+                        }
+                        if ui.button(tr.browser_add_to_rack).clicked() {
+                            to_rack = Some(*fid);
+                            ui.close_menu();
+                        }
+                    });
+                }
+                if let Some(fid) = hear {
+                    self.preview_forge_sound(fid);
+                }
+                if let Some(fid) = to_playlist {
+                    self.forge_render_to_playlist(fid);
+                }
+                if let Some(fid) = to_rack
+                    && let Some(path) = self.forge_drag_path(fid)
+                {
+                    self.load_file(path, true);
+                }
+
+                ui.label(
+                    RichText::new(tr.browser_packs_folder)
+                        .font(t::sans(12.0))
+                        .color(t::muted()),
+                );
+                let base = packs_dir();
+                let mut subdirs: Vec<PathBuf> = Vec::new();
+                let mut top: Vec<PathBuf> = Vec::new();
+                if let Ok(rd) = std::fs::read_dir(&base) {
+                    for entry in rd.flatten() {
+                        let p = entry.path();
+                        if entry.file_name().to_string_lossy().starts_with('.') {
+                            continue;
+                        }
+                        if p.is_dir() {
+                            subdirs.push(p);
+                        } else if files::is_audio(&p) {
+                            top.push(p);
+                        }
+                    }
+                }
+                subdirs.sort();
+                top.sort();
+                if subdirs.is_empty() && top.is_empty() {
+                    ui.label(
+                        RichText::new(crate::i18n::fill(
+                            tr.browser_pack_none_folder,
+                            &[("path", &base.display().to_string())],
+                        ))
+                        .font(t::sans(12.0))
+                        .color(t::faint()),
+                    );
+                    return;
+                }
+                for p in &top {
+                    if !matches(q, &p.file_name().unwrap_or_default().to_string_lossy()) {
+                        continue;
+                    }
+                    let name = p
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    self.browser_file_row(ui, p, &name);
+                }
+                for dir in &subdirs {
+                    let dir_name = dir
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned();
+                    let label = match keyframexl::forge::export::PackManifest::load(dir) {
+                        Some(manifest) => crate::i18n::fill(
+                            tr.browser_pack_line,
+                            &[
+                                ("name", &dir_name),
+                                (
+                                    "meta",
+                                    &crate::i18n::fill(
+                                        tr.browser_pack_meta,
+                                        &[
+                                            ("rate", &manifest.sample_rate.to_string()),
+                                            ("ch", &manifest.channels.to_string()),
+                                            ("fmt", &manifest.format_kind),
+                                        ],
+                                    ),
+                                ),
+                            ],
+                        ),
+                        None => dir_name.clone(),
+                    };
+                    egui::CollapsingHeader::new(RichText::new(label).font(t::sans(13.0)))
+                        .id_salt(("browser-pack-dir", dir_name))
+                        .show(ui, |ui| self.browser_directory(ui, dir, q));
+                }
+            });
     }
 
     /// Floating pill following the cursor while dragging an item out of the Browser.

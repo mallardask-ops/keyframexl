@@ -20,7 +20,7 @@ use keyframexl::forge::{
 use keyframexl::fx::{FxKind, FxSlot};
 use keyframexl::sampler::SamplePreset;
 use keyframexl::sequence::InstrumentKind;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
@@ -216,6 +216,28 @@ impl Jobs {
             || self.bounce.is_some()
             || self.playhead.is_some()
     }
+}
+
+/// Write a rendered Forge sound to the browser's drag cache and return the
+/// path, so drag-out into the DAW reuses the ordinary file-drag path (the
+/// Channel Rack and Playlist already accept [`super::files::FileDrag`] files).
+pub(super) fn forge_drag_wav(rendered: &Rendered, name: &str) -> Option<PathBuf> {
+    let base = dirs::audio_dir()
+        .or_else(dirs::home_dir)?
+        .join("KeyFrameXL")
+        .join("Packs")
+        .join(".forge-drag");
+    std::fs::create_dir_all(&base).ok()?;
+    let path = base.join(format!("{}.wav", export::stem_of(name)));
+    keyframexl::render::write_wav_at(
+        &path,
+        &rendered.frames,
+        keyframexl::render::Format::Wav16,
+        true,
+        rendered.rate,
+    )
+    .ok()?;
+    Some(path)
 }
 
 pub(super) fn hz(v: f64) -> String {
@@ -1190,7 +1212,30 @@ impl App {
         ctx.data_mut(|d| d.insert_temp(view_key, view));
     }
 
-    /// Render the active Forge channel directly onto the Playlist as an audio clip.
+    /// Where *Render to Playlist* places the clip: the song playhead.
+    pub(super) fn forge_playlist_start(&self) -> keyframexl::sequence::Tick {
+        self.playhead_tick().max(0)
+    }
+
+    /// The drag-out WAV for a Forge channel (refreshed first), or `None`
+    /// when the channel is gone or the cache file cannot be written.
+    pub(super) fn forge_drag_path(&mut self, id: u64) -> Option<PathBuf> {
+        if let Some(sound) = self.forge_sound_mut(id) {
+            sound.refresh();
+        }
+        let (name, rendered) = match self.song.instrument(id) {
+            Some(inst) => match &inst.kind {
+                InstrumentKind::Forge { sound } => (inst.name.clone(), sound.rendered.clone()),
+                _ => return None,
+            },
+            None => return None,
+        };
+        forge_drag_wav(&rendered, &name)
+    }
+
+    /// Render the active Forge channel directly onto the Playlist as an audio
+    /// clip on a free track at the playhead, bit-identical to the auditioned
+    /// render (the very frames of `ForgeSound::rendered`).
     pub(super) fn forge_render_to_playlist(&mut self, id: u64) {
         let tr = self.tr();
         if let Some(sound) = self.forge_sound_mut(id) {
@@ -1207,8 +1252,9 @@ impl App {
         }
         let preset = SamplePreset::from_sample(&name, rendered.rate, rendered.frames.clone());
         let track = self.next_free_audio_track();
+        let start = self.forge_playlist_start();
         self.checkpoint();
-        match self.song.add_audio_clip(&name, preset, 0, track) {
+        match self.song.add_audio_clip(&name, preset, start, track) {
             Ok((_inst, pat_id, clip_idx)) => {
                 self.select_pattern(pat_id);
                 self.clip = Some(clip_idx);
@@ -1540,6 +1586,11 @@ impl App {
         else {
             return;
         };
+        // The manifest names the pack after the folder the user picked.
+        let mut opt = opt;
+        if let Some(folder) = dir.file_name().and_then(|n| n.to_str()) {
+            opt.stem = folder.to_string();
+        }
         match export::export_sound_pack(&channels, &dir, &opt) {
             Ok(paths) => {
                 let first = paths
@@ -1982,6 +2033,39 @@ mod tests {
         let clips_before = app.song.clips.len();
         app.forge_render_to_playlist(id);
         assert_eq!(app.song.clips.len(), clips_before + 1);
+    }
+
+    #[test]
+    fn render_to_playlist_is_bit_identical_and_at_the_playhead() {
+        let mut app = app();
+        let id = app.add_forge();
+        settle(&mut app);
+        let expected = sound(&app, id).rendered.clone();
+        let start = app.forge_playlist_start();
+        let clips_before = app.song.clips.len();
+        app.forge_render_to_playlist(id);
+        assert_eq!(app.song.clips.len(), clips_before + 1);
+        let clip = app.song.clips.last().expect("clip added");
+        assert_eq!(clip.start, start, "the clip lands on the playhead");
+        // The clip's sampler preset holds the auditioned frames unchanged.
+        let preset = app
+            .song
+            .instruments
+            .iter()
+            .rev()
+            .find_map(|i| match &i.kind {
+                InstrumentKind::Sampler { preset: Some(p) } => Some(p.clone()),
+                _ => None,
+            })
+            .expect("audio-clip sampler channel");
+        let zone = &preset.zones[0];
+        assert_eq!(zone.sample_rate, expected.rate);
+        assert_eq!(
+            *zone.frames, expected.frames,
+            "PCM identical to the preview"
+        );
+        assert_eq!(zone.offset, 0);
+        assert_eq!(zone.end, expected.frames.len());
     }
 
     #[test]

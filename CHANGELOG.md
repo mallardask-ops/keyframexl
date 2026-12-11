@@ -11,6 +11,12 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   Stretch amount and beat-sync tick length, and keep their slice markers,
   so loop-based presets keep their intended tempo behaviour; slice
   playback follows in a later release.
+- **Forge sound packs**: every export now includes a `manifest.json` and
+  `README.txt` (sound names, categories, peak/LUFS per file, format, license),
+  and the Browser gained a **Packs** section with this project's Forge sounds
+  plus your exported packs — click to audition, drag to the Rack or Playlist.
+- **Forge → Playlist**: *Render to Playlist* now places the clip at the
+  playhead, and dragging the Forge waveform out works like any sample drag.
 
 ### Changed
 - **Welcome screen**: rebuilt as a compact startup console with a single
