@@ -4,7 +4,7 @@ use super::*;
 use crate::theme as t;
 use crate::ui::{App, Tone, kit};
 use eframe::egui::{self, Align2, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
-use keyframexl::sequence::{Note, STEP, Tick, steps};
+use keyframexl::sequence::{Note, STEP, Tick};
 
 impl App {
     // ---------------------------------------------------------------- event lane

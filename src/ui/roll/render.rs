@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::theme as t;
-use crate::ui::{App, Tab, kit};
+use crate::ui::{App, kit};
 use eframe::egui::{self, Align2, Pos2, Rect, Stroke, Ui, pos2};
 use keyframexl::sequence::{Note, STEP, Tick};
 

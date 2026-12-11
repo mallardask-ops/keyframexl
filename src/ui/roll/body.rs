@@ -3,7 +3,7 @@
 use super::*;
 use crate::theme as t;
 use crate::ui::{App, Tab, Tone, Tool, kit};
-use eframe::egui::{self, CursorIcon, Rect, Sense, Stroke, Ui, pos2, vec2};
+use eframe::egui::{self, Rect, Sense, Stroke, Ui, pos2, vec2};
 use keyframexl::sequence::{BAR, MAX_BARS, Note, STEP, Tick, steps};
 
 impl App {
