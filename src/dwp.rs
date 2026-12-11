@@ -708,23 +708,24 @@ where
     let ticks = format.as_ref().map_or(0, |f| f.ticks);
     let mut stretch = Stretch::default();
     let dw_stretch = raw.time_stretch.and_then(parse_time_stretch);
-    if let Some(ts) = &dw_stretch {
-        if ts.amount.is_finite() && ts.amount > 0.0 {
-            let a = f64::from(ts.amount);
-            stretch = Stretch {
-                grain_ms: dw_grain_ms(ts.grain),
-                smooth: dw_smooth(ts.smooth),
-                keep_pitch: true,
-                ..Stretch::default()
-            };
-            if ts.sync {
-                // `Sync`: the amount is a length in ticks (1/4 beat).
-                stretch.mode = StretchMode::Beat;
-                stretch.beats = (a / 4.0).clamp(0.25, 64.0);
-            } else {
-                stretch.mode = StretchMode::Time;
-                stretch.amount = a.clamp(0.25, 4.0);
-            }
+    if let Some(ts) = &dw_stretch
+        && ts.amount.is_finite()
+        && ts.amount > 0.0
+    {
+        let a = f64::from(ts.amount);
+        stretch = Stretch {
+            grain_ms: dw_grain_ms(ts.grain),
+            smooth: dw_smooth(ts.smooth),
+            keep_pitch: true,
+            ..Stretch::default()
+        };
+        if ts.sync {
+            // `Sync`: the amount is a length in ticks (1/4 beat).
+            stretch.mode = StretchMode::Beat;
+            stretch.beats = (a / 4.0).clamp(0.25, 64.0);
+        } else {
+            stretch.mode = StretchMode::Time;
+            stretch.amount = a.clamp(0.25, 4.0);
         }
     }
     if map_flags & 1 != 0 {
