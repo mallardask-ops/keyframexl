@@ -4028,6 +4028,7 @@ mod tests {
         let end = frames.len();
         let mut zone = Zone {
             stretch: Default::default(),
+            slices: vec![],
             stretched: None,
             fade_in: 0,
             fade_out: 0,
@@ -5092,6 +5093,7 @@ mod tests {
             {
                 let z = Zone {
                     stretch: Default::default(),
+                    slices: vec![],
                     stretched: None,
                     fade_in,
                     fade_out,

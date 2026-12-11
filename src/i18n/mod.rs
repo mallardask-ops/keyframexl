@@ -460,7 +460,7 @@ define_strings! {
         smp_k_sustain, smp_k_sustain_hint, smp_k_release, smp_k_release_hint,
         smp_play_poly, smp_play_mono, smp_play_legato,
         smp_glide_fixed, smp_glide_auto,
-        smp_stretch_off, smp_stretch_time, smp_stretch_beat,
+        smp_stretch_off, smp_stretch_time, smp_stretch_beat, smp_slice_note,
         smp_fk_off, smp_fk_lp, smp_fk_hp, smp_fk_bp, smp_fk_notch, smp_fk_ap,
         smp_fr_serial, smp_fr_parallel,
         smp_lfo_sine, smp_lfo_abs_sine, smp_lfo_tri, smp_lfo_sq, smp_lfo_saw,

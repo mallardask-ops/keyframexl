@@ -6,6 +6,12 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 
 ## Unreleased
 
+### Added
+- **DirectWave time stretch on import**: `.dwp` zones now bring their Time
+  Stretch amount and beat-sync tick length, and keep their slice markers,
+  so loop-based presets keep their intended tempo behaviour; slice
+  playback follows in a later release.
+
 ### Changed
 - **Welcome screen**: rebuilt as a compact startup console with a single
   *New project* action, a scannable recent-projects rail, searchable

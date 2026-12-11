@@ -644,6 +644,11 @@ pub struct Zone {
     /// at the song's tempo.
     #[serde(default, skip_serializing_if = "Stretch::is_off")]
     pub stretch: Stretch,
+    /// Slice boundaries in frames (absolute, strictly increasing, inside
+    /// `offset..end`), as kept from a DirectWave Tick Slice zone. Slice
+    /// playback itself is not wired up yet (#44); empty means no slices.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slices: Vec<u32>,
     /// The stretched audio `stretch` asks for, made off the audio thread
     /// (`refresh_stretch`); never saved, made again from the sample.
     #[serde(skip)]
@@ -684,6 +689,28 @@ pub struct Stretch {
     pub amount: f64,
     /// Beat sync: the zone's length (offset..end) in beats, 0.25..=64.
     pub beats: f64,
+    /// Grain length in milliseconds, 10..=200 (DirectWave `Grain`). Kept for
+    /// import fidelity; the renderer's grain comes from its own preset.
+    #[serde(skip_serializing_if = "is_default_grain_ms")]
+    pub grain_ms: f64,
+    /// Smoothing between grains, 0..=1 (DirectWave `Smooth`).
+    #[serde(skip_serializing_if = "is_default_smooth")]
+    pub smooth: f64,
+    /// Beat sync keeps the pitch (a stretched buffer) or follows it
+    /// (re-pitch). DirectWave `SY` re-pitches, so imported `SY` zones carry
+    /// `false`; the engine renders no buffer for those yet.
+    #[serde(skip_serializing_if = "is_true")]
+    pub keep_pitch: bool,
+}
+
+fn is_default_grain_ms(v: &f64) -> bool {
+    *v == 50.0
+}
+fn is_default_smooth(v: &f64) -> bool {
+    *v == 0.5
+}
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 impl Default for Stretch {
@@ -692,6 +719,9 @@ impl Default for Stretch {
             mode: StretchMode::Off,
             amount: 1.0,
             beats: 4.0,
+            grain_ms: 50.0,
+            smooth: 0.5,
+            keep_pitch: true,
         }
     }
 }
@@ -705,6 +735,10 @@ impl Stretch {
             && (0.25..=4.0).contains(&self.amount)
             && self.beats.is_finite()
             && (0.25..=64.0).contains(&self.beats)
+            && self.grain_ms.is_finite()
+            && (10.0..=200.0).contains(&self.grain_ms)
+            && self.smooth.is_finite()
+            && (0.0..=1.0).contains(&self.smooth)
     }
 }
 
@@ -865,6 +899,12 @@ impl Zone {
     pub fn stretch_target(&self, tempo: f64) -> Option<usize> {
         let len = self.end.saturating_sub(self.offset);
         if len < 2 || !self.stretch.valid() {
+            return None;
+        }
+        // Re-pitch beat sync (DirectWave `SY`) changes the playback rate
+        // instead of rendering a buffer; that engine branch is not wired up
+        // yet, so such zones play as recorded for now.
+        if !self.stretch.keep_pitch {
             return None;
         }
         let target = match self.stretch.mode {
@@ -1038,6 +1078,11 @@ impl Zone {
         {
             return Err("Invalid sample loop");
         }
+        let slices_ok = self
+            .slices
+            .iter()
+            .all(|&s| (s as usize) > self.offset && (s as usize) < self.end)
+            && self.slices.windows(2).all(|w| w[0] < w[1]);
         if !self.adsr.valid()
             || !self.gain.is_finite()
             || !(0.0..=16.0).contains(&self.gain)
@@ -1047,6 +1092,8 @@ impl Zone {
             || self.tune_cents.abs() > 9600.0
             || !self.velocity_tracking.is_finite()
             || !(0.0..=1.0).contains(&self.velocity_tracking)
+            || !self.stretch.valid()
+            || !slices_ok
         {
             return Err("Invalid sample parameters");
         }
@@ -1092,6 +1139,7 @@ impl TryFrom<PresetDocument> for SamplePreset {
             let end = samples.len();
             vec![Zone {
                 stretch: Default::default(),
+                slices: vec![],
                 stretched: None,
                 fade_in: 0,
                 fade_out: 0,
@@ -1143,6 +1191,7 @@ impl SamplePreset {
             program: Program::default(),
             zones: vec![Zone {
                 stretch: Default::default(),
+                slices: vec![],
                 stretched: None,
                 fade_in: 0,
                 fade_out: 0,
@@ -1445,6 +1494,7 @@ mod tests {
     fn forward_sustain_and_ping_pong_loops_use_frame_boundaries() {
         let mut z = Zone {
             stretch: Default::default(),
+            slices: vec![],
             stretched: None,
             fade_in: 0,
             fade_out: 0,
