@@ -298,6 +298,258 @@ impl ThemeMode {
     pub const ALL: [Self; 3] = [Self::Dark, Self::Light, Self::System];
 }
 
+/// Row heights of the transport deck (see `ui::deck`).
+pub const DECK_ROW1_H: f32 = 48.0;
+pub const DECK_ROW2_H: f32 = 34.0;
+
+/// One block of the top transport deck. Order in `DeckSettings::row1` /
+/// `row2` is the order on screen; `hidden` only says whether a block that
+/// is still listed shows at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum DeckBlock {
+    Transport,
+    Mode,
+    Lcd,
+    Tap,
+    Toggles,
+    Meters,
+    Monitor,
+    Windows,
+    Snap,
+    Pattern,
+    Hint,
+}
+
+impl DeckBlock {
+    pub const ALL: [Self; 11] = [
+        Self::Transport,
+        Self::Mode,
+        Self::Lcd,
+        Self::Tap,
+        Self::Toggles,
+        Self::Meters,
+        Self::Monitor,
+        Self::Windows,
+        Self::Snap,
+        Self::Pattern,
+        Self::Hint,
+    ];
+    pub const DEFAULT_ROW1: [Self; 7] = [
+        Self::Transport,
+        Self::Mode,
+        Self::Lcd,
+        Self::Tap,
+        Self::Toggles,
+        Self::Meters,
+        Self::Monitor,
+    ];
+    pub const DEFAULT_ROW2: [Self; 4] = [Self::Windows, Self::Snap, Self::Pattern, Self::Hint];
+
+    /// Transport can never be hidden: without Play/Stop/Record the deck —
+    /// and the song — cannot be driven. Pattern and Snap are never
+    /// *clipped* at a narrow width (see `ui::deck`), but the user may
+    /// hide them explicitly.
+    pub const fn is_pinned(self) -> bool {
+        matches!(self, Self::Transport)
+    }
+
+    /// The row this block belongs to in a fresh install.
+    pub const fn default_row2(self) -> bool {
+        matches!(
+            self,
+            Self::Windows | Self::Snap | Self::Pattern | Self::Hint
+        )
+    }
+}
+
+/// Customisable deck layout, saved in `settings.ron`. Missing fields
+/// take the full layout, so old files load unchanged.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeckSettings {
+    pub row1: Vec<DeckBlock>,
+    pub row2: Vec<DeckBlock>,
+    pub hidden: Vec<DeckBlock>,
+}
+
+impl Default for DeckSettings {
+    fn default() -> Self {
+        Self::full()
+    }
+}
+
+impl DeckSettings {
+    /// Every block visible, in the shipping order (P5 §5.1).
+    pub fn full() -> Self {
+        Self {
+            row1: DeckBlock::DEFAULT_ROW1.to_vec(),
+            row2: DeckBlock::DEFAULT_ROW2.to_vec(),
+            hidden: vec![],
+        }
+    }
+
+    /// Full minus the rarely touched blocks: Tap, the window buttons,
+    /// the master monitor and the hint bar (P5 §5.3).
+    pub fn compact() -> Self {
+        let mut deck = Self::full();
+        for block in [
+            DeckBlock::Tap,
+            DeckBlock::Windows,
+            DeckBlock::Monitor,
+            DeckBlock::Hint,
+        ] {
+            deck.set_visible(block, false);
+        }
+        deck
+    }
+
+    /// Drops duplicates, un-hides pinned blocks, pins Transport to row 1
+    /// and inserts blocks this build knows but the saved layout does not
+    /// (a newer version's blocks must appear, not vanish).
+    pub fn normalise(&mut self) {
+        // First occurrence wins, scanning row 1 then row 2.
+        let mut seen: Vec<DeckBlock> = vec![];
+        self.row1.retain(|b| {
+            if seen.contains(b) {
+                false
+            } else {
+                seen.push(*b);
+                true
+            }
+        });
+        self.row2.retain(|b| {
+            if seen.contains(b) {
+                false
+            } else {
+                seen.push(*b);
+                true
+            }
+        });
+        let mut hidden_seen: Vec<DeckBlock> = vec![];
+        self.hidden.retain(|b| {
+            if hidden_seen.contains(b) {
+                false
+            } else {
+                hidden_seen.push(*b);
+                true
+            }
+        });
+        self.hidden.retain(|b| !b.is_pinned());
+        // Transport lives in row 1.
+        if let Some(pos) = self.row2.iter().position(|b| *b == DeckBlock::Transport) {
+            self.row2.remove(pos);
+        }
+        if !self.row1.contains(&DeckBlock::Transport) {
+            self.row1.insert(0, DeckBlock::Transport);
+        }
+        // Blocks added by a newer build take their default place: after
+        // the already-present blocks that precede them in `ALL` order
+        // within their row.
+        for block in DeckBlock::ALL {
+            if self.row1.contains(&block) || self.row2.contains(&block) {
+                continue;
+            }
+            let block_at = DeckBlock::ALL.iter().position(|b| *b == block).unwrap();
+            let row: &[DeckBlock] = if block.default_row2() {
+                &self.row2
+            } else {
+                &self.row1
+            };
+            let at = row
+                .iter()
+                .filter(|b| DeckBlock::ALL.iter().position(|a| a == *b).unwrap() < block_at)
+                .count();
+            if block.default_row2() {
+                self.row2.insert(at, block);
+            } else {
+                self.row1.insert(at, block);
+            }
+        }
+    }
+
+    pub fn is_visible(&self, block: DeckBlock) -> bool {
+        block.is_pinned() || !self.hidden.contains(&block)
+    }
+
+    pub fn set_visible(&mut self, block: DeckBlock, visible: bool) {
+        if block.is_pinned() {
+            return;
+        }
+        self.hidden.retain(|b| *b != block);
+        if !visible {
+            self.hidden.push(block);
+        }
+    }
+
+    /// Visible blocks in screen order: row 1, then row 2.
+    pub fn visible(&self) -> impl Iterator<Item = DeckBlock> + '_ {
+        let hidden = &self.hidden;
+        self.row1
+            .iter()
+            .chain(self.row2.iter())
+            .copied()
+            .filter(move |b| *b == DeckBlock::Transport || !hidden.contains(b))
+    }
+
+    /// Deck panel height: a row with no visible block frees its height
+    /// (34 px for row 2), but the panel never disappears entirely.
+    pub fn height(&self) -> f32 {
+        let r1 = if self.row1.iter().any(|b| self.is_visible(*b)) {
+            DECK_ROW1_H
+        } else {
+            0.0
+        };
+        let r2 = if self.row2.iter().any(|b| self.is_visible(*b)) {
+            DECK_ROW2_H
+        } else {
+            0.0
+        };
+        (r1 + r2).max(DECK_ROW1_H)
+    }
+
+    /// Swaps `block` with its neighbour `delta` places away in its row.
+    /// Out-of-range moves do nothing.
+    pub fn move_block(&mut self, block: DeckBlock, delta: isize) {
+        let row = if self.row2.contains(&block) {
+            &mut self.row2
+        } else {
+            &mut self.row1
+        };
+        let Some(pos) = row.iter().position(|b| *b == block) else {
+            return;
+        };
+        let next = pos as isize + delta;
+        if next < 0 || next as usize >= row.len() {
+            return;
+        }
+        row.swap(pos, next as usize);
+    }
+
+    /// Moves `block` to the end of the other row (`row2 == true` targets
+    /// row 2). Transport never leaves row 1.
+    pub fn move_to_row(&mut self, block: DeckBlock, row2: bool) {
+        if block.is_pinned() && row2 {
+            return;
+        }
+        let in_row2 = self.row2.contains(&block);
+        if in_row2 == row2 {
+            return;
+        }
+        if in_row2 {
+            self.row2.retain(|b| *b != block);
+            self.row1.push(block);
+        } else {
+            self.row1.retain(|b| *b != block);
+            self.row2.push(block);
+        }
+    }
+}
+
+/// Height of the deck panel for a layout; see `DeckSettings::height`.
+pub fn deck_height(deck: &DeckSettings) -> f32 {
+    deck.height()
+}
+
 /// Where a closed panel (Playlist, Channel rack, Piano roll, Mixer) opens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum PanelOpen {
@@ -342,6 +594,8 @@ pub struct GeneralSettings {
     pub ui_scale: f32,
     /// Master bus oscilloscope / spectrum monitor in the top transport deck.
     pub deck_monitor: DeckMonitor,
+    /// Customisable blocks of the top transport deck.
+    pub deck: DeckSettings,
     /// Dark (default), light, or the desktop's choice.
     pub theme: ThemeMode,
     /// Automatically check GitHub Releases once per day for newer versions.
@@ -428,6 +682,7 @@ impl Default for GeneralSettings {
             system_title_bar: false,
             ui_scale: 1.0,
             deck_monitor: DeckMonitor::Scope,
+            deck: DeckSettings::default(),
             theme: ThemeMode::Dark,
             check_updates: true,
             nightly_updates: keyframexl::version::is_nightly(),
@@ -451,6 +706,10 @@ impl Settings {
         path()
             .and_then(|p| std::fs::read_to_string(p).ok())
             .and_then(|s| ron::from_str(&s).ok())
+            .map(|mut s| {
+                s.general.deck.normalise();
+                s
+            })
             .unwrap_or_else(|| {
                 let mut s = Self::default();
                 s.general.language = crate::i18n::Language::from_system();
@@ -636,6 +895,111 @@ mod tests {
         assert_eq!(
             GeneralSettings::sanitize_window_size([9999.0, 9999.0]),
             Some(MAX_WINDOW_SIZE)
+        );
+    }
+
+    #[test]
+    fn deck_old_files_load_with_the_full_layout() {
+        let old: Settings = ron::from_str("(general: (autosave_minutes: 5))").unwrap();
+        assert_eq!(old.general.deck, DeckSettings::default());
+        // A layout missing blocks is repaired on load, not left broken.
+        let partial: Settings =
+            ron::from_str("(general: (deck: (row1: [Mode], row2: [], hidden: [])))").unwrap();
+        let mut deck = partial.general.deck;
+        deck.normalise();
+        assert_eq!(deck.row1[0], DeckBlock::Transport);
+        assert_eq!(deck.visible().count(), DeckBlock::ALL.len());
+    }
+
+    #[test]
+    fn deck_normalise_dedupes_and_keeps_transport_pinned() {
+        let mut deck = DeckSettings {
+            row1: vec![DeckBlock::Mode, DeckBlock::Mode, DeckBlock::Lcd],
+            row2: vec![DeckBlock::Mode, DeckBlock::Pattern, DeckBlock::Transport],
+            hidden: vec![DeckBlock::Transport, DeckBlock::Tap, DeckBlock::Tap],
+        };
+        deck.normalise();
+        assert!(!deck.hidden.contains(&DeckBlock::Transport));
+        assert!(deck.is_visible(DeckBlock::Transport));
+        assert!(deck.row1.contains(&DeckBlock::Transport));
+        assert!(!deck.row2.contains(&DeckBlock::Transport));
+        let mut placed: Vec<DeckBlock> = deck.row1.iter().chain(&deck.row2).copied().collect();
+        placed.sort_by_key(|b| DeckBlock::ALL.iter().position(|a| a == b).unwrap());
+        assert_eq!(placed, DeckBlock::ALL.to_vec(), "every block exactly once");
+        // Idempotent: a normalised layout stays put.
+        let once = deck.clone();
+        deck.normalise();
+        assert_eq!(deck, once);
+    }
+
+    #[test]
+    fn deck_hidden_blocks_and_order_survive_a_round_trip() {
+        let mut deck = DeckSettings::full();
+        deck.set_visible(DeckBlock::Tap, false);
+        deck.set_visible(DeckBlock::Hint, false);
+        deck.set_visible(DeckBlock::Transport, false);
+        assert!(
+            deck.is_visible(DeckBlock::Transport),
+            "pinned stays visible"
+        );
+        deck.move_block(DeckBlock::Lcd, -1);
+        deck.move_to_row(DeckBlock::Snap, false);
+        let mut s = Settings::default();
+        s.general.deck = deck;
+        let text = ron::ser::to_string(&s).unwrap();
+        let back: Settings = ron::from_str(&text).unwrap();
+        assert_eq!(back.general.deck, s.general.deck);
+        assert!(!back.general.deck.is_visible(DeckBlock::Tap));
+        assert_eq!(
+            back.general.deck.row2,
+            vec![DeckBlock::Windows, DeckBlock::Pattern, DeckBlock::Hint]
+        );
+    }
+
+    #[test]
+    fn deck_height_frees_the_second_row() {
+        assert_eq!(deck_height(&DeckSettings::default()), 82.0);
+        let mut deck = DeckSettings::full();
+        for block in DeckBlock::DEFAULT_ROW2 {
+            deck.set_visible(block, false);
+        }
+        assert_eq!(
+            deck.height(),
+            82.0 - DECK_ROW2_H,
+            "hiding row 2 gives 34 px back to the canvas"
+        );
+        assert_eq!(deck_height(&deck), DECK_ROW1_H);
+        // Hiding everything still leaves a panel to right-click.
+        let mut bare = DeckSettings::full();
+        for block in DeckBlock::ALL {
+            bare.set_visible(block, false);
+        }
+        assert_eq!(bare.height(), DECK_ROW1_H);
+    }
+
+    #[test]
+    fn deck_presets_are_normalised() {
+        let full = DeckSettings::full();
+        assert_eq!(full.hidden, vec![]);
+        assert_eq!(full.visible().count(), DeckBlock::ALL.len());
+
+        let mut compact = DeckSettings::compact();
+        for block in [
+            DeckBlock::Tap,
+            DeckBlock::Windows,
+            DeckBlock::Monitor,
+            DeckBlock::Hint,
+        ] {
+            assert!(!compact.is_visible(block), "{block:?} hidden in Compact");
+        }
+        assert!(compact.is_visible(DeckBlock::Transport));
+        assert!(compact.is_visible(DeckBlock::Pattern));
+        assert!(compact.is_visible(DeckBlock::Snap));
+        compact.normalise();
+        assert_eq!(
+            compact,
+            DeckSettings::compact(),
+            "preset is already normalised"
         );
     }
 }

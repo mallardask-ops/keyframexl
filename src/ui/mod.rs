@@ -3792,7 +3792,7 @@ impl eframe::App for App {
             .show_separator_line(false)
             .show(ctx, |ui| self.main_menu(ui));
         egui::TopBottomPanel::top("deck")
-            .exact_height(DECK_H)
+            .exact_height(crate::settings::deck_height(&self.settings.general.deck))
             .frame(egui::Frame::new().fill(t::side()))
             .show_separator_line(false)
             .show(ctx, |ui| self.deck(ui));

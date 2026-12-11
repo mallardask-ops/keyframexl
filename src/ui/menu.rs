@@ -546,6 +546,16 @@ impl App {
                 }
             },
         );
+        ui.menu_button(RichText::new(tr.view_deck).font(t::sans(13.0)), |ui| {
+            kit::menu_style(ui);
+            self.deck_presets_menu(ui);
+            ui.separator();
+            self.deck_toggles_menu(ui);
+            ui.separator();
+            if item(ui, tr.deck_customize, "", true, "") {
+                self.open_settings(super::settings_ui::Page::General);
+            }
+        });
         ui.separator();
         ui.menu_button(RichText::new(tr.view_workspace).font(t::sans(13.0)), |ui| {
             kit::menu_style(ui);

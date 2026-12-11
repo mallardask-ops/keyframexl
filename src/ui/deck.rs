@@ -4,15 +4,18 @@
 //! on screen: Play.
 
 use super::{App, Cmd, Kind, PAGE, Snap, Tab, Tone, kit};
+use crate::settings::DeckBlock;
 use crate::theme as t;
 use eframe::egui::{self, Align, Align2, Layout, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-pub const ROW1_H: f32 = 48.0;
-pub const ROW2_H: f32 = 34.0;
+pub const ROW1_H: f32 = crate::settings::DECK_ROW1_H;
+pub const ROW2_H: f32 = crate::settings::DECK_ROW2_H;
 
 impl App {
-    /// Two rows under the main menu (FL: transport panel, then the window /
-    /// snap / pattern / hint row).
+    /// The rows under the main menu (FL: transport panel, then the window /
+    /// snap / pattern / hint row), drawn from `DeckSettings`: each row holds
+    /// its visible blocks in the user's order. Hiding every block of row 2
+    /// frees its 34 px (the panel height follows in `mod.rs`).
     pub(super) fn deck(&mut self, ui: &mut Ui) {
         let rect = ui.max_rect();
         let p = ui.painter().clone();
@@ -21,107 +24,262 @@ impl App {
             [rect.left_bottom(), rect.right_bottom()],
             Stroke::new(1.0_f32, t::edge()),
         );
-        let row1 = Rect::from_min_max(rect.min, pos2(rect.right(), rect.top() + ROW1_H));
-        let row2 = Rect::from_min_max(pos2(rect.left(), row1.bottom()), rect.max);
-        p.line_segment(
-            [
-                pos2(rect.left() + PAGE, row2.top()),
-                pos2(rect.right() - PAGE, row2.top()),
-            ],
-            Stroke::new(1.0_f32, t::line()),
-        );
+        // Right-click on the empty plate: presets, block toggles and the
+        // way to Settings. Drawn first, so widgets below keep their clicks
+        // (the same trick as the title bar in `menu.rs`).
+        let bg = ui.interact(rect, ui.id().with("deck-plate"), Sense::click());
+        bg.context_menu(|ui| self.deck_context_menu(ui));
 
-        let r1 = Rect::from_min_max(
-            pos2(rect.left() + PAGE, row1.top()),
-            pos2(row1.right() - PAGE, row1.bottom()),
-        );
-        ui.scope_builder(
-            egui::UiBuilder::new()
-                .max_rect(r1)
-                .layout(Layout::left_to_right(Align::Center)),
-            |ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                self.transport_keys(ui);
-                ui.add_space(8.0);
-                let tr = self.tr();
-                let (pick, _) = kit::chips(
-                    ui,
-                    "mode",
-                    &[tr.deck_pattern, tr.deck_song],
-                    self.song_mode as usize,
-                    None,
+        let deck = self.settings.general.deck.clone();
+        let visible: Vec<DeckBlock> = deck.visible().collect();
+        let mut monitor_drawn = false;
+        let mut y = rect.top();
+        let mut first = true;
+        for (source, height, tall) in [(&deck.row1, ROW1_H, true), (&deck.row2, ROW2_H, false)] {
+            let blocks: Vec<DeckBlock> = source
+                .iter()
+                .copied()
+                .filter(|b| visible.contains(b))
+                .collect();
+            if blocks.is_empty() {
+                continue;
+            }
+            if !first {
+                p.line_segment(
+                    [pos2(rect.left() + PAGE, y), pos2(rect.right() - PAGE, y)],
+                    Stroke::new(1.0_f32, t::line()),
                 );
-                if let Some(i) = pick {
-                    self.set_song_mode(i == 1);
-                }
-                ui.add_space(8.0);
-                self.lcd(ui);
-                let r = kit::button(ui, tr.deck_tap, kit::Kind::Normal, true);
-                if kit::bar_hint(r, tr.deck_tap_hint).clicked() {
-                    self.tap();
-                }
-                ui.add_space(4.0);
-                self.transport_toggles(ui);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| self.meters(ui));
-            },
-        );
+            }
+            first = false;
+            let row = Rect::from_min_max(pos2(rect.left(), y), pos2(rect.right(), y + height));
+            monitor_drawn |= self.deck_row(ui, row, &blocks, tall);
+            y += height;
+        }
+        // A hidden or clipped monitor stops tracking the master bus.
+        if !monitor_drawn && let Some(a) = &self.audio {
+            a.master_scope
+                .track
+                .store(usize::MAX, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 
-        let r2 = Rect::from_min_max(
-            pos2(rect.left() + PAGE, row2.top()),
-            pos2(row2.right() - PAGE, row2.bottom()),
+    /// One deck row: left-to-right blocks, with Meters / Monitor kept at
+    /// the right end. Returns whether the monitor was drawn.
+    fn deck_row(&mut self, ui: &mut Ui, rect: Rect, blocks: &[DeckBlock], tall: bool) -> bool {
+        let inner = Rect::from_min_max(
+            pos2(rect.left() + PAGE, rect.top()),
+            pos2(rect.right() - PAGE, rect.bottom()),
         );
+        let shown = clipped_blocks(blocks, inner.width());
+        let right: Vec<DeckBlock> = shown
+            .iter()
+            .copied()
+            .filter(|b| matches!(b, DeckBlock::Meters | DeckBlock::Monitor))
+            .collect();
+        let right_w: f32 = right.iter().map(|b| block_min_width(*b)).sum::<f32>()
+            + if right.is_empty() {
+                0.0
+            } else {
+                8.0 * (right.len() as f32)
+            };
+        let mut monitor_drawn = false;
         ui.scope_builder(
             egui::UiBuilder::new()
-                .max_rect(r2)
+                .max_rect(inner)
                 .layout(Layout::left_to_right(Align::Center)),
             |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                self.window_buttons(ui);
-                ui.add_space(10.0);
-                self.snap_selector(ui);
-                ui.add_space(4.0);
-                self.pattern_selector(ui);
-                ui.add_space(12.0);
-                // Hint bar (FL): what the control under the pointer does; with
-                // nothing hovered, how to use the focused window. Results go to the status line.
-                // Fallback stays short (cut at the second " · "); the full text
-                // lives in the hover tooltip. Elided hover hints tooltip too.
-                let (rect, resp) =
-                    ui.allocate_exact_size(vec2(ui.available_width(), kit::TOOL_H), Sense::hover());
-                let (full, display, color) = match kit::hovered_hint(ui.ctx()) {
-                    Some(h) => (h.clone(), h, t::muted()),
-                    None => {
-                        let full = self.hint().to_string();
-                        let mut seen = 0;
-                        let mut cut = full.len();
-                        for (i, _) in full.match_indices(" · ") {
-                            seen += 1;
-                            if seen == 2 {
-                                cut = i;
-                                break;
+                ui.spacing_mut().item_spacing.x = if tall { 8.0 } else { 6.0 };
+                for block in &shown {
+                    match block {
+                        DeckBlock::Transport => self.transport_keys(ui),
+                        DeckBlock::Mode => self.mode_selector(ui),
+                        DeckBlock::Lcd => self.lcd(ui),
+                        DeckBlock::Tap => {
+                            let tr = self.tr();
+                            let r = kit::button(ui, tr.deck_tap, kit::Kind::Normal, true);
+                            if kit::bar_hint(r, tr.deck_tap_hint).clicked() {
+                                self.tap();
                             }
                         }
-                        let short = if seen >= 2 {
-                            full[..cut].to_string()
-                        } else {
-                            full.clone()
-                        };
-                        (full, short, t::faint())
+                        DeckBlock::Toggles => self.transport_toggles(ui),
+                        DeckBlock::Windows => self.window_buttons(ui),
+                        DeckBlock::Snap => self.snap_selector(ui),
+                        DeckBlock::Pattern => self.pattern_selector(ui),
+                        // The hint bar is a flex filler: drawn after the
+                        // fixed blocks so it takes what is left, wherever
+                        // it sits in the user's order.
+                        DeckBlock::Hint | DeckBlock::Meters | DeckBlock::Monitor => {}
                     }
-                };
-                let shown = kit::elide(ui.painter(), &display, t::sans(12.0), rect.width());
-                ui.painter().text(
-                    pos2(rect.left(), rect.center().y),
-                    Align2::LEFT_CENTER,
-                    &shown,
-                    t::sans(12.0),
-                    color,
-                );
-                if shown != display || display != full {
-                    resp.on_hover_text(full);
+                }
+                if shown.contains(&DeckBlock::Hint) {
+                    self.hint_bar(ui, right_w);
+                }
+                if !right.is_empty() {
+                    let mut monitor = false;
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        // Reversed: the first right-hand block in the list
+                        // ends up leftmost of the group, as listed.
+                        for block in right.iter().rev() {
+                            match block {
+                                DeckBlock::Meters => self.meters(ui),
+                                DeckBlock::Monitor => {
+                                    monitor = true;
+                                    self.deck_monitor(ui);
+                                }
+                                _ => {}
+                            }
+                        }
+                    });
+                    monitor_drawn = monitor;
                 }
             },
         );
+        monitor_drawn
+    }
+
+    fn mode_selector(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let (pick, _) = kit::chips(
+            ui,
+            "mode",
+            &[tr.deck_pattern, tr.deck_song],
+            self.song_mode as usize,
+            None,
+        );
+        if let Some(i) = pick {
+            self.set_song_mode(i == 1);
+        }
+    }
+
+    /// Hint bar (FL): what the control under the pointer does; with nothing
+    /// hovered, how to use the focused window. The fallback stays short
+    /// (cut at the second " · "); the full text lives in the hover tooltip.
+    fn hint_bar(&mut self, ui: &mut Ui, reserve_right: f32) {
+        let width = (ui.available_width() - reserve_right).max(0.0);
+        if width <= 0.0 {
+            return;
+        }
+        let (rect, resp) = ui.allocate_exact_size(vec2(width, kit::TOOL_H), Sense::hover());
+        let (full, display, color) = match kit::hovered_hint(ui.ctx()) {
+            Some(h) => (h.clone(), h, t::muted()),
+            None => {
+                let full = self.hint().to_string();
+                let mut seen = 0;
+                let mut cut = full.len();
+                for (i, _) in full.match_indices(" · ") {
+                    seen += 1;
+                    if seen == 2 {
+                        cut = i;
+                        break;
+                    }
+                }
+                let short = if seen >= 2 {
+                    full[..cut].to_string()
+                } else {
+                    full.clone()
+                };
+                (full, short, t::faint())
+            }
+        };
+        let shown = kit::elide(ui.painter(), &display, t::sans(12.0), rect.width());
+        ui.painter().text(
+            pos2(rect.left(), rect.center().y),
+            Align2::LEFT_CENTER,
+            &shown,
+            t::sans(12.0),
+            color,
+        );
+        if shown != display || display != full {
+            resp.on_hover_text(full);
+        }
+    }
+
+    /// Applies a deck layout from the deck / VIEW menus and saves it.
+    pub(crate) fn set_deck(&mut self, mut deck: crate::settings::DeckSettings) {
+        deck.normalise();
+        self.settings.general.deck = deck;
+        self.save_settings();
+    }
+
+    fn apply_deck_preset(&mut self, deck: crate::settings::DeckSettings, name: &'static str) {
+        self.set_deck(deck);
+        let tr = self.tr();
+        self.say(
+            Tone::Quiet,
+            crate::i18n::fill(tr.deck_preset_applied, &[("name", name)]),
+        );
+    }
+
+    /// Preset rows shared by the deck context menu and VIEW → Deck.
+    pub(crate) fn deck_presets_menu(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let current = self.settings.general.deck.clone();
+        if ui
+            .selectable_label(
+                current == crate::settings::DeckSettings::full(),
+                tr.deck_preset_full,
+            )
+            .clicked()
+        {
+            self.apply_deck_preset(crate::settings::DeckSettings::full(), tr.deck_preset_full);
+            ui.close_menu();
+            return;
+        }
+        if ui
+            .selectable_label(
+                current == crate::settings::DeckSettings::compact(),
+                tr.deck_preset_compact,
+            )
+            .clicked()
+        {
+            self.apply_deck_preset(
+                crate::settings::DeckSettings::compact(),
+                tr.deck_preset_compact,
+            );
+            ui.close_menu();
+            return;
+        }
+        if ui.button(tr.deck_preset_reset).clicked() {
+            self.apply_deck_preset(
+                crate::settings::DeckSettings::default(),
+                tr.deck_preset_reset,
+            );
+            ui.close_menu();
+        }
+    }
+
+    /// One check row per hideable block (shared by the deck context menu
+    /// and VIEW → Deck).
+    pub(crate) fn deck_toggles_menu(&mut self, ui: &mut Ui) {
+        let tr = self.tr();
+        let deck = self.settings.general.deck.clone();
+        for block in DeckBlock::ALL {
+            if block.is_pinned() {
+                continue;
+            }
+            let on = deck.is_visible(block);
+            if kit::menu_check(ui, on, tr.deck_block_label(block), "").clicked() {
+                let mut next = deck.clone();
+                next.set_visible(block, !on);
+                self.set_deck(next);
+                ui.close_menu();
+                return;
+            }
+        }
+    }
+
+    /// Right-click on the empty deck plate.
+    fn deck_context_menu(&mut self, ui: &mut Ui) {
+        kit::menu_style(ui);
+        let tr = self.tr();
+        self.deck_presets_menu(ui);
+        ui.separator();
+        self.deck_toggles_menu(ui);
+        ui.separator();
+        if ui.button(tr.deck_customize).clicked() {
+            self.open_settings(super::settings_ui::Page::General);
+            ui.close_menu();
+        }
     }
 
     /// FL: one button per window with an open lamp. Click opens or focuses,
@@ -488,7 +646,6 @@ impl App {
                 ui.data_mut(|d| d.insert_temp(id, (count, changed_at)));
             }
         }
-        self.deck_monitor(ui);
     }
 
     /// Recessed Master bus oscilloscope / spectrum display in the transport deck.
@@ -1304,6 +1461,56 @@ impl App {
     }
 }
 
+/// Approximate width of a block at 100% UI scale (P5 §5.1), used only to
+/// decide what a narrow window clips.
+fn block_min_width(block: DeckBlock) -> f32 {
+    match block {
+        DeckBlock::Transport => 200.0,
+        DeckBlock::Mode => 170.0,
+        DeckBlock::Lcd => 272.0,
+        DeckBlock::Tap => 58.0,
+        DeckBlock::Toggles => 114.0,
+        DeckBlock::Meters => 150.0,
+        DeckBlock::Monitor => 116.0,
+        DeckBlock::Windows => 520.0,
+        DeckBlock::Snap => 110.0,
+        DeckBlock::Pattern => 222.0,
+        DeckBlock::Hint => 0.0,
+    }
+}
+
+/// Blocks a too-narrow row drops, in order (P5 §5.4). Transport, Pattern
+/// and Snap are never dropped: without them the deck cannot be driven.
+const CLIP_ORDER: [DeckBlock; 8] = [
+    DeckBlock::Hint,
+    DeckBlock::Tap,
+    DeckBlock::Toggles,
+    DeckBlock::Windows,
+    DeckBlock::Meters,
+    DeckBlock::Monitor,
+    DeckBlock::Mode,
+    DeckBlock::Lcd,
+];
+
+/// The blocks of a row that fit `width`, dropping the lowest priority
+/// blocks first instead of cutting a block in half.
+fn clipped_blocks(blocks: &[DeckBlock], width: f32) -> Vec<DeckBlock> {
+    let mut shown = blocks.to_vec();
+    let total = |shown: &[DeckBlock]| -> f32 {
+        shown.iter().map(|b| block_min_width(*b)).sum::<f32>()
+            + 8.0 * (shown.len().saturating_sub(1) as f32)
+    };
+    for block in CLIP_ORDER {
+        if total(&shown) <= width {
+            break;
+        }
+        if let Some(pos) = shown.iter().position(|b| *b == block) {
+            shown.remove(pos);
+        }
+    }
+    shown
+}
+
 fn tempo_fractional(rect: Rect, x: f32) -> bool {
     let advance = kit::seg_digit_w(18.0) + 18.0 * 0.26;
     x >= rect.left() + 10.0 + 3.0 * advance
@@ -1378,5 +1585,38 @@ mod note_step_tests {
         // A trailing automation clip still counts as the end.
         let ps: Vec<std::sync::Arc<_>> = vec![notes(1).into(), auto(2).into()];
         assert_eq!(next_note_pattern(&ps, 0), None);
+    }
+}
+
+#[cfg(test)]
+mod clip_tests {
+    use super::{DeckBlock, clipped_blocks};
+
+    #[test]
+    fn full_rows_fit_the_minimum_window_width() {
+        // 1180 px window minus the two 16 px page margins.
+        let row1 = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 1180.0 - 32.0);
+        assert_eq!(row1, DeckBlock::DEFAULT_ROW1.to_vec());
+        let row2 = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 1180.0 - 32.0);
+        assert_eq!(row2, DeckBlock::DEFAULT_ROW2.to_vec());
+    }
+
+    #[test]
+    fn narrow_rows_drop_low_priority_blocks_first() {
+        let shown = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 700.0);
+        assert!(!shown.contains(&DeckBlock::Tap));
+        assert!(!shown.contains(&DeckBlock::Toggles));
+        assert!(!shown.contains(&DeckBlock::Meters));
+        assert!(!shown.contains(&DeckBlock::Monitor));
+        assert!(shown.contains(&DeckBlock::Transport));
+        assert!(shown.contains(&DeckBlock::Mode));
+        assert!(shown.contains(&DeckBlock::Lcd));
+
+        let shown = clipped_blocks(&DeckBlock::DEFAULT_ROW2, 100.0);
+        assert_eq!(shown, vec![DeckBlock::Snap, DeckBlock::Pattern]);
+
+        // Even at absurd widths the never-clipped blocks stay.
+        let shown = clipped_blocks(&DeckBlock::DEFAULT_ROW1, 10.0);
+        assert_eq!(shown, vec![DeckBlock::Transport]);
     }
 }
