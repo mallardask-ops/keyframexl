@@ -24,6 +24,9 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   playhead, and dragging the Forge waveform out works like any sample drag.
 
 ### Changed
+- **Deck toggle icons**: Metronome, Count-in and Wait for input now use the
+  same Phosphor icon set as the typing-keyboard and Multilink keys, so the
+  five transport toggles read as one bank.
 - **Welcome screen**: rebuilt as a compact startup console with a single
   *New project* action, a scannable recent-projects rail, searchable
   templates, genres, Tide presets and Forge sounds, and no redundant
