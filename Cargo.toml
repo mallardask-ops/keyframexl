@@ -20,6 +20,7 @@ rfd = "0.15"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 egui_dock = { version = "0.16", path = "vendor/egui_dock", features = ["serde"] }
+egui-phosphor = "0.9"
 dirs = "6"
 ron = "0.10"
 claxon = "0.4"

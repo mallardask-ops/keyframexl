@@ -13,6 +13,10 @@ use eframe::egui::{
     self, Align, Align2, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Ui, UiBuilder, pos2,
     vec2,
 };
+use egui_phosphor::regular::{
+    DISC, GAME_CONTROLLER, LIGHTNING, MICROPHONE_STAGE, MUSIC_NOTES, SPEAKER_HIGH, SQUARES_FOUR,
+    VINYL_RECORD, WAVE_SAWTOOTH, WAVE_SINE, WAVEFORM, WIND,
+};
 use keyframexl::{
     forge::{ForgeSound, recipes::Recipe},
     fx::{FxKind, FxSlot},
@@ -62,15 +66,15 @@ impl TemplateKind {
         format!("{} {} · 120 BPM", self.channel_count(), tr.tpl_tag_ch)
     }
 
-    /// Address colour of the card's stripe.
-    fn accent(self) -> egui::Color32 {
+    /// Phosphor icon for the row's leading slot.
+    fn icon(self) -> &'static str {
         match self {
-            TemplateKind::EmptyBeat => t::brand(),
-            TemplateKind::DemoBeat => t::enc_blue(),
-            TemplateKind::TideStudio => t::enc_green(),
-            TemplateKind::ForgeSfx => t::enc_orange(),
-            TemplateKind::VocalSession => t::wait(),
-            TemplateKind::BlankMinimal => t::enc_white(),
+            TemplateKind::EmptyBeat => SQUARES_FOUR,
+            TemplateKind::DemoBeat => MUSIC_NOTES,
+            TemplateKind::TideStudio => WAVE_SINE,
+            TemplateKind::ForgeSfx => GAME_CONTROLLER,
+            TemplateKind::VocalSession => MICROPHONE_STAGE,
+            TemplateKind::BlankMinimal => WAVEFORM,
         }
     }
 }
@@ -847,7 +851,7 @@ fn right_column(
                             tr.template_title(kind),
                             Some(tr.template_desc(kind)),
                             &kind.tag(tr),
-                            kind.accent(),
+                            kind.icon(),
                         ) {
                             action.get_or_insert(WelcomeAction::LoadTemplate(kind));
                         }
@@ -855,22 +859,13 @@ fn right_column(
                 });
         }
         WelcomeTab::Genres => {
-            let colors = [
-                t::wait(),
-                t::brand(),
-                t::enc_blue(),
-                t::enc_orange(),
-                t::enc_green(),
-                t::enc_white(),
-                t::enc_blue(),
-            ];
             egui::ScrollArea::vertical()
                 .id_salt(("welcome-deck", selected))
                 .auto_shrink([false, false])
                 .show(&mut rui, |ui| {
                     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
                     let mut any = false;
-                    for (i, g) in keyframexl::genres::Genre::ALL.iter().enumerate() {
+                    for g in keyframexl::genres::Genre::ALL.iter() {
                         if !genre_matches(*g, tr, &q) {
                             continue;
                         }
@@ -881,7 +876,7 @@ fn right_column(
                             tr.genre_title(*g),
                             Some(tr.genre_blurb(*g)),
                             &tag,
-                            colors[i % colors.len()],
+                            genre_icon(*g),
                         ) {
                             action.get_or_insert(WelcomeAction::LoadGenre(*g));
                         }
@@ -962,6 +957,20 @@ fn tide_matches(idx: usize, name: &str, q: &str) -> bool {
             .is_some_and(|c| matches_query(c, q))
 }
 
+/// Phosphor icon for a genre row's leading slot.
+fn genre_icon(genre: keyframexl::genres::Genre) -> &'static str {
+    use keyframexl::genres::Genre;
+    match genre {
+        Genre::LoFi => VINYL_RECORD,
+        Genre::Trap => SPEAKER_HIGH,
+        Genre::House => DISC,
+        Genre::Synthwave => WAVE_SAWTOOTH,
+        Genre::Chiptune => GAME_CONTROLLER,
+        Genre::DrumAndBass => LIGHTNING,
+        Genre::Ambient => WIND,
+    }
+}
+
 fn genre_matches(genre: keyframexl::genres::Genre, tr: &Strings, q: &str) -> bool {
     matches_query(tr.genre_title(genre), q) || matches_query(tr.genre_blurb(genre), q)
 }
@@ -986,15 +995,10 @@ fn search_field(ui: &mut Ui, query: &mut String, tr: &Strings) {
     );
 }
 
-/// A deck row: a small address pip, title over a one-line description, and
-/// tabular metadata at the right. Flat, with a 1 px seam; hover/focus fill.
-fn deck_row(
-    ui: &mut Ui,
-    title: &str,
-    desc: Option<&str>,
-    tag: &str,
-    accent: egui::Color32,
-) -> bool {
+/// A deck row: a leading Phosphor icon, title over a one-line description,
+/// and tabular metadata at the right. Flat, with a 1 px seam; hover/focus
+/// fill. The icon is `muted` at rest and `text` on hover/focus.
+fn deck_row(ui: &mut Ui, title: &str, desc: Option<&str>, tag: &str, icon: &str) -> bool {
     let (rect, r) = ui.allocate_exact_size(vec2(ui.available_width(), DECK_ROW_H), Sense::click());
     r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, title));
     let p = ui.painter().clone();
@@ -1013,15 +1017,29 @@ fn deck_row(
     } else {
         0.0
     };
-    let pip = Rect::from_center_size(pos2(rect.left() + 7.0, rect.center().y), vec2(6.0, 6.0));
-    p.rect_filled(pip, 1.5, accent);
+    let slot = Rect::from_center_size(
+        pos2(rect.left() + 18.0, rect.center().y + dy),
+        vec2(28.0, 28.0),
+    );
+    let icon_color = if r.hovered() || r.has_focus() {
+        t::text()
+    } else {
+        t::muted()
+    };
+    p.text(
+        slot.center(),
+        Align2::CENTER_CENTER,
+        icon,
+        t::icon(18.0),
+        icon_color,
+    );
     let tag_w = if tag.is_empty() {
         0.0
     } else {
         kit::text_width(&p, tag, t::mono(11.0))
     };
-    let text_w = (rect.width() - 28.0 - tag_w - if tag.is_empty() { 0.0 } else { 12.0 }).max(0.0);
-    let tx = rect.left() + 18.0;
+    let text_w = (rect.width() - 40.0 - tag_w - if tag.is_empty() { 0.0 } else { 12.0 }).max(0.0);
+    let tx = rect.left() + 40.0;
     p.text(
         pos2(tx, rect.top() + 9.0 + dy),
         Align2::LEFT_TOP,
@@ -1072,13 +1090,11 @@ fn deck_list_row(ui: &mut Ui, idx: usize, name: &str, meta: Option<&str>) -> boo
     } else {
         0.0
     };
-    let pip = Rect::from_center_size(pos2(rect.left() + 7.0, rect.center().y), vec2(6.0, 6.0));
-    p.rect_filled(pip, 1.5, t::pattern_code(idx as u64));
     let num = format!("{:02}", idx + 1);
     let num_w = kit::text_width(&p, &num, t::mono(11.0));
     let cy = rect.center().y + dy;
     p.text(
-        pos2(rect.left() + 16.0, cy),
+        pos2(rect.left() + 12.0, cy),
         Align2::LEFT_CENTER,
         &num,
         t::mono(11.0),
@@ -1088,7 +1104,7 @@ fn deck_list_row(ui: &mut Ui, idx: usize, name: &str, meta: Option<&str>) -> boo
         Some(m) => kit::text_width(&p, m, t::mono(11.0)).min(140.0) + 12.0,
         None => 0.0,
     };
-    let name_x = rect.left() + 16.0 + num_w + 10.0;
+    let name_x = rect.left() + 12.0 + num_w + 10.0;
     p.text(
         pos2(name_x, cy),
         Align2::LEFT_CENTER,

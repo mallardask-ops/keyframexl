@@ -560,6 +560,13 @@ pub fn mono_medium(size: f32) -> FontId {
     FontId::new(size, FontFamily::Name("plex-mono-medium".into()))
 }
 
+/// Phosphor icon glyphs (`egui-phosphor` Regular) at an exact optical size.
+/// Icons are drawn through this dedicated family only, so their metrics
+/// never touch IBM Plex text.
+pub fn icon(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("phosphor".into()))
+}
+
 /// The interface fonts. Kana and kanji (lyrics, voicebank names) come from a
 /// system font when given: bundling a CJK face would add many megabytes.
 pub fn font_definitions(cjk: Option<(Vec<u8>, u32)>) -> egui::FontDefinitions {
@@ -613,6 +620,15 @@ pub fn font_definitions(cjk: Option<(Vec<u8>, u32)>) -> egui::FontDefinitions {
         .get_mut(&FontFamily::Monospace)
         .expect("monospace family")
         .insert(0, "plex-mono".into());
+
+    // Phosphor Regular icons (`egui-phosphor` 0.9, matched to egui 0.31):
+    // appended after `plex` in Proportional, so PUA glyphs fall back to it
+    // only where Plex has none, and registered as their own family for
+    // `t::icon`, so icon metrics never touch IBM Plex text.
+    egui_phosphor::add_to_fonts(&mut fonts, egui_phosphor::Variant::Regular);
+    fonts
+        .families
+        .insert(FontFamily::Name("phosphor".into()), vec!["phosphor".into()]);
 
     if let Some((bytes, index)) = cjk {
         let mut data = egui::FontData::from_owned(bytes);
