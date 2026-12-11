@@ -55,6 +55,7 @@ use std::{
     time::Duration,
 };
 
+#[cfg(test)]
 pub const DECK_H: f32 = deck::ROW1_H + deck::ROW2_H;
 pub const BROWSER_W: f32 = 208.0;
 pub const STATUS_H: f32 = 28.0;
