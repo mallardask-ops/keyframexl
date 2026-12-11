@@ -7,6 +7,7 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 ## Unreleased
 
 ### Added
+- **Demo track in releases**: release archives now bundle the rendered demo song as `keyframexl-demo.ogg` (also published standalone), and `render-demo-song` renders Ogg Vorbis when the output name ends in `.ogg`.
 - **DirectWave time stretch on import**: `.dwp` zones now bring their Time
   Stretch amount and beat-sync tick length, and keep their slice markers,
   so loop-based presets keep their intended tempo behaviour; slice

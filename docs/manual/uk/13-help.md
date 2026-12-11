@@ -6,7 +6,11 @@
   `keyframexl song.flp` відкриває проєкт.
 - `keyframexl --demo` запускається з коротким демо-бітом.
 - `keyframexl write-demo demo.kfxl` записує демо-пісню на 32 такти як
-  проєкт; `keyframexl render-demo-song demo.wav` рендерить її.
+  проєкт; `keyframexl render-demo-song demo.wav` рендерить її. Якщо у
+  вихідного файлу розширення `.ogg` (`render-demo-song demo.ogg`), замість
+  WAV запишеться Ogg Vorbis; релізи постачають цей рендер як
+  `keyframexl-demo.ogg` — усередині архівів застосунку та окремим файлом
+  поряд із ними.
 - `keyframexl render-demo demo.wav` рендерить коротке демо;
   `keyframexl play-demo` грає його через PipeWire.
 - `keyframexl plugin-scan` сканує теки плагінів і виводить, що знайшов.

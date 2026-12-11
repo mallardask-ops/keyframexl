@@ -1473,6 +1473,84 @@ mod tests {
         );
     }
 
+    #[test]
+    fn demo_ogg_asset_is_never_picked_as_the_app_archive() {
+        // Releases ship `keyframexl-demo.ogg` standalone and inside the app
+        // archives; it must never be mistaken for (or paired over) either
+        // OS archive, whatever order the assets are listed in.
+        let cur = Version::parse("0.2.1").unwrap();
+        let json: serde_json::Value = serde_json::from_str(
+            r#"{
+                "tag_name": "v0.2.2", "draft": false, "prerelease": false,
+                "assets": [
+                    {"name": "keyframexl-demo.ogg", "browser_download_url": "https://example.com/demo.ogg"},
+                    {"name": "keyframexl-linux-x86_64.tar.gz", "browser_download_url": "https://example.com/linux.tar.gz"},
+                    {"name": "keyframexl-linux-x86_64.tar.gz.sha256", "browser_download_url": "https://example.com/linux.sha"},
+                    {"name": "keyframexl-windows-x86_64.zip", "browser_download_url": "https://example.com/win.zip"},
+                    {"name": "keyframexl-windows-x86_64.zip.sha256", "browser_download_url": "https://example.com/win.sha"}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let assets = json["assets"].as_array().unwrap();
+
+        let UpdateOutcome::Available(linux) =
+            evaluate_release_for(&json, &cur, false, AssetTarget::Linux).unwrap()
+        else {
+            panic!("expected Available for Linux");
+        };
+        assert_eq!(
+            linux.asset_url.as_deref(),
+            Some("https://example.com/linux.tar.gz")
+        );
+        assert_eq!(
+            linux.sha256_url.as_deref(),
+            Some("https://example.com/linux.sha")
+        );
+
+        let UpdateOutcome::Available(win) =
+            evaluate_release_for(&json, &cur, false, AssetTarget::Windows).unwrap()
+        else {
+            panic!("expected Available for Windows");
+        };
+        assert_eq!(
+            win.asset_url.as_deref(),
+            Some("https://example.com/win.zip")
+        );
+        assert_eq!(
+            win.sha256_url.as_deref(),
+            Some("https://example.com/win.sha")
+        );
+
+        // A release carrying only the demo track has no build for either OS.
+        let only_demo: serde_json::Value = serde_json::from_str(
+            r#"{"tag_name": "v0.2.2", "draft": false, "prerelease": false,
+                "assets": [
+                    {"name": "keyframexl-demo.ogg", "browser_download_url": "https://example.com/demo.ogg"}
+                ]}"#,
+        )
+        .unwrap();
+        for target in [AssetTarget::Linux, AssetTarget::Windows] {
+            assert_eq!(
+                evaluate_release_for(&only_demo, &cur, false, target).unwrap(),
+                UpdateOutcome::UpToDate { latest: None },
+                "{target:?} must ignore a demo-only release"
+            );
+        }
+        assert_eq!(
+            pick_asset_for_target(assets, AssetTarget::Linux)
+                .map(|(n, _)| n)
+                .as_deref(),
+            Some("keyframexl-linux-x86_64.tar.gz")
+        );
+        assert_eq!(
+            pick_asset_for_target(assets, AssetTarget::Windows)
+                .map(|(n, _)| n)
+                .as_deref(),
+            Some("keyframexl-windows-x86_64.zip")
+        );
+    }
+
     /// Downloads the real published release: `cargo test --bin keyframexl -- --ignored live_github`.
     #[test]
     #[ignore = "network"]

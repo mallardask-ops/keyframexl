@@ -51,6 +51,7 @@ Name: "associate_kfxl"; Description: "{cm:AssocFileExtension,KeyFrameXL,.kfxl}";
 
 [Files]
 Source: "{#MyExePath}"; DestDir: "{app}"; DestName: "keyframexl.exe"; Flags: ignoreversion
+Source: "..\keyframexl-demo.ogg"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\roadmap.md"; DestDir: "{app}\docs"; Flags: ignoreversion
