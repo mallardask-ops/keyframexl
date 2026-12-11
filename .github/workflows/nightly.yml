@@ -241,7 +241,8 @@ jobs:
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
           if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler (ISCC.exe) not found" }
-          & $iscc "/DMyAppVersion=${{ needs.version.outputs.version }}" "/DMyNumericVersion=${{ needs.version.outputs.numeric_version }}" "assets\keyframexl.iss"
+          $demoPath = Join-Path $PWD "keyframexl-demo.ogg"
+          & $iscc "/DMyAppVersion=${{ needs.version.outputs.version }}" "/DMyNumericVersion=${{ needs.version.outputs.numeric_version }}" "/DMyDemoPath=$demoPath" "assets\keyframexl.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           Move-Item -Force "dist\$name-setup.exe" "$name-setup.exe"
 
