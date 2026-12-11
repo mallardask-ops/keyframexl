@@ -809,6 +809,8 @@ impl Audio {
     pub fn send_song(&self, song: Song) {
         if let Ok(mut l) = self.link.lock() {
             // Effect states first: they are installed before the song plays.
+            // Both passes fast-path internally when nothing they read
+            // changed, so a pan-only publish stays cheap.
             l.0.sync(&song);
             self.vocal.update(&song, self.running.rate);
             l.1.send(Arc::new(song));
