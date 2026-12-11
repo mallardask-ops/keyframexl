@@ -513,6 +513,12 @@ pub fn write_wav_at(
     w.finalize().map_err(err)
 }
 
+/// Write stereo frames as an Ogg Vorbis file (the encoder Forge batch
+/// export uses, so release demo renders match the app's own OGG output).
+pub fn write_ogg_at(path: &Path, frames: &[[f32; 2]], rate: u32) -> Result<(), String> {
+    crate::forge::export::write_ogg(path, frames, rate, false)
+}
+
 pub fn write_flac(
     path: &Path,
     frames: &[[f32; 2]],
@@ -1124,6 +1130,32 @@ mod tests {
             render_audio(&Song::demo(), 1, false, Tail::Leave, &cancel, &mut |_| {}).is_none()
                 || main_frames(&Song::demo(), 1, false) < 64 * BLOCK as u64
         );
+    }
+
+    #[test]
+    fn ogg_output_is_a_decodable_vorbis_stream() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tone.ogg");
+        let frames: Vec<[f32; 2]> = (0..RATE as usize / 2)
+            .map(|i| {
+                let s = 0.25 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / RATE as f32).sin();
+                [s, s]
+            })
+            .collect();
+        write_ogg_at(&path, &frames, RATE).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(b"OggS"), "Ogg container header");
+        assert!(bytes.len() > 1000, "{} bytes", bytes.len());
+        let mut r =
+            lewton::inside_ogg::OggStreamReader::new(std::io::Cursor::new(bytes.as_slice()))
+                .unwrap();
+        assert_eq!(r.ident_hdr.audio_sample_rate, RATE);
+        assert_eq!(r.ident_hdr.audio_channels, 2);
+        let mut decoded = 0usize;
+        while let Some(pkt) = r.read_dec_packet_itl().unwrap() {
+            decoded += pkt.len();
+        }
+        assert!(decoded > RATE as usize / 2, "{decoded} samples decoded");
     }
 
     #[test]

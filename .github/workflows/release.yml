@@ -94,6 +94,12 @@ jobs:
           KFXL_CHANNEL: stable
         run: cargo build --release --locked
 
+      # The showcase song as a small Ogg Vorbis file: bundled in the app
+      # archive and published standalone as `keyframexl-demo.ogg` (a plain
+      # audio asset — never an OS app archive; see src/updater.rs tests).
+      - name: Render demo song (keyframexl-demo.ogg)
+        run: target/release/keyframexl render-demo-song keyframexl-demo.ogg
+
       - name: Package
         run: |
           set -euo pipefail
@@ -101,6 +107,7 @@ jobs:
           rm -rf dist
           mkdir -p "dist/${name}/docs"
           install -m 755 target/release/keyframexl "dist/${name}/keyframexl"
+          install -m 644 keyframexl-demo.ogg "dist/${name}/keyframexl-demo.ogg"
           cp README.md "dist/${name}/README.md"
           cp LICENSE "dist/${name}/LICENSE"
           cp docs/roadmap.md "dist/${name}/docs/roadmap.md"
@@ -122,6 +129,7 @@ jobs:
           path: |
             keyframexl-linux-x86_64.tar.gz
             keyframexl-linux-x86_64.tar.gz.sha256
+            keyframexl-demo.ogg
 
   # Windows stable builds are opt-in: set the repository variable
   # RELEASE_WINDOWS=true (Settings → Secrets and variables → Actions → Variables).
@@ -185,9 +193,14 @@ jobs:
           $ver = "${{ needs.verify-tag.outputs.version }}"
           $numVer = (($ver -split '-')[0]) + ".0"
 
+          # Bundle the showcase song (small Ogg Vorbis) like the Linux archive;
+          # the standalone release asset is published from the Linux job.
+          $demo = Start-Process -Wait -PassThru -FilePath "target\release\keyframexl.exe" -ArgumentList "render-demo-song", "keyframexl-demo.ogg"
+          if ($demo.ExitCode -ne 0) { throw "render-demo-song failed with exit code $($demo.ExitCode)" }
           if (Test-Path dist) { Remove-Item -Recurse -Force dist }
           New-Item -ItemType Directory -Force -Path "dist\$name\docs" | Out-Null
           Copy-Item "target\release\keyframexl.exe" "dist\$name\keyframexl.exe"
+          Copy-Item "keyframexl-demo.ogg" "dist\$name\keyframexl-demo.ogg"
           Copy-Item "README.md" "dist\$name\README.md"
           Copy-Item "LICENSE" "dist\$name\LICENSE"
           Copy-Item "docs\roadmap.md" "dist\$name\docs\roadmap.md"
@@ -196,7 +209,8 @@ jobs:
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source)
           if (-not $iscc) { $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" }
           if (-not (Test-Path $iscc)) { throw "Inno Setup compiler (ISCC.exe) not found" }
-          & $iscc "/DMyAppVersion=$ver" "/DMyNumericVersion=$numVer" "assets\keyframexl.iss"
+          $demoPath = Join-Path $PWD "keyframexl-demo.ogg"
+          & $iscc "/DMyAppVersion=$ver" "/DMyNumericVersion=$numVer" "/DMyDemoPath=$demoPath" "assets\keyframexl.iss"
           if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           Move-Item -Force "dist\$name-setup.exe" "$name-setup.exe"
 
@@ -241,6 +255,7 @@ jobs:
           files: |
             release-assets/keyframexl-linux-x86_64.tar.gz
             release-assets/keyframexl-linux-x86_64.tar.gz.sha256
+            release-assets/keyframexl-demo.ogg
             release-assets/keyframexl-windows-x86_64.zip
             release-assets/keyframexl-windows-x86_64.zip.sha256
             release-assets/keyframexl-windows-x86_64-setup.exe

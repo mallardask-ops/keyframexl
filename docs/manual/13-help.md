@@ -6,7 +6,10 @@
   `keyframexl song.flp` opens a project.
 - `keyframexl --demo` starts with a short demo beat.
 - `keyframexl write-demo demo.kfxl` writes the 32-bar demo song as a
-  project; `keyframexl render-demo-song demo.wav` renders it.
+  project; `keyframexl render-demo-song demo.wav` renders it. With a `.ogg`
+  output name (`render-demo-song demo.ogg`) it renders Ogg Vorbis instead;
+  releases ship that render as `keyframexl-demo.ogg`, bundled inside the app
+  archives and published as a standalone download next to them.
 - `keyframexl render-demo demo.wav` renders the short demo;
   `keyframexl play-demo` plays it through PipeWire.
 - `keyframexl plugin-scan` scans the plugin folders and prints what it

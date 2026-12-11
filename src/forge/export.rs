@@ -537,7 +537,12 @@ fn write_mono_wav(path: &Path, frames: &[[f32; 2]], rate: u32, bits: u16) -> Res
     w.finalize().map_err(err)
 }
 
-fn write_ogg(path: &Path, frames: &[[f32; 2]], rate: u32, mono: bool) -> Result<(), String> {
+pub(crate) fn write_ogg(
+    path: &Path,
+    frames: &[[f32; 2]],
+    rate: u32,
+    mono: bool,
+) -> Result<(), String> {
     use std::num::{NonZeroU8, NonZeroU32};
     let err = |e: vorbis_rs::VorbisError| format!("{}: {e}", path.display());
     let file = std::fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?;

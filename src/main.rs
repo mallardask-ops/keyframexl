@@ -216,19 +216,28 @@ fn main() -> Result<(), Box<dyn Error>> {
             keyframexl::project_io::save(&song, std::path::Path::new(&args[2]))?;
             println!("Wrote {} (voice: {})", args[2], voice.display());
         }
-        // The showcase song rendered to a 48 kHz WAV.
+        // The showcase song rendered at 48 kHz: WAV, or Ogg Vorbis when the
+        // output name ends in `.ogg` (release archives ship the small OGG).
         Some("render-demo-song") if args.len() == 3 => {
             let dir = std::env::temp_dir().join(format!("kfxl-demo-voice-{}", std::process::id()));
             keyframexl::demo::write_voice(&dir)?;
             let song = keyframexl::demo::build(Some(&dir));
             let audio = keyframexl::engine::render(&song, 1, true, 48_000);
-            keyframexl::render::write_wav_at(
-                std::path::Path::new(&args[2]),
-                &audio,
-                keyframexl::render::Format::Wav16,
-                true,
-                48_000,
-            )?;
+            let out = std::path::Path::new(&args[2]);
+            if out
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("ogg"))
+            {
+                keyframexl::render::write_ogg_at(out, &audio, 48_000)?;
+            } else {
+                keyframexl::render::write_wav_at(
+                    out,
+                    &audio,
+                    keyframexl::render::Format::Wav16,
+                    true,
+                    48_000,
+                )?;
+            }
             let _ = std::fs::remove_dir_all(&dir);
             println!("Wrote {} ({:.1} s)", args[2], audio.len() as f64 / 48_000.0);
         }

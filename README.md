@@ -18,7 +18,7 @@ KeyFrameXL is built with `eframe`/`egui` + `egui_dock`, inspired by classic patt
 | ![KeyFrame Tide synth on the Wide Pad preset](docs/screenshots/tide.png) | ![Forge game-sound designer on the Charge recipe](docs/screenshots/forge.png) |
 | ![Sampler with two looping zones](docs/screenshots/sampler.png) | ![Welcome screen, Genres tab](docs/screenshots/genres.png) |
 
-All screenshots show the built-in demo song (`keyframexl write-demo demo.kfxl`; `keyframexl render-demo-song demo.wav` renders it) and are retaken with `scripts/ux/shots.sh`.
+All screenshots show the built-in demo song (`keyframexl write-demo demo.kfxl`; `keyframexl render-demo-song demo.wav` renders it, and a `.ogg` output name renders the same song as Ogg Vorbis) and are retaken with `scripts/ux/shots.sh` (`--2x` for 2× captures into `docs/screenshots/2x/`). Release archives also bundle the rendered song as `keyframexl-demo.ogg`, published standalone next to the app archives.
 
 ## Features
 
