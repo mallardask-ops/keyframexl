@@ -108,14 +108,41 @@
 
 ## 6. Перевірки якості
 
-- **MUST** локально, перш ніж віддавати PR на злиття:
+- **MUST** Перевірка перед PR — CI-first: компіляція, Clippy й тести виконуються на
+  GitHub Actions (`linux-test` + `windows-test`), а не на ПК власника. Локально,
+  перш ніж віддавати PR на злиття, виконується **лише**:
   ```sh
   cargo fmt --check
-  cargo clippy --locked --all-targets -- -D warnings
-  KFXL_NO_UPDATE_CHECK=1 cargo test --locked
   ```
-  (`cargo test` без фільтрів запускає й `tests/mixer_effects.rs` та `tests/vocal_synthetic.rs`.)
-- **MUST** CI на Linux і Windows: `cargo test --locked` замість окремих `--lib` / `--bin`.
+  Це нульова компіляція і нульовий кеш (0 MB).
+- **MUST** Ніколи за замовчуванням не запускати локально `cargo build`,
+  `cargo check`, `cargo clippy`, `cargo test`, `cargo bench` чи `--release`.
+  Натомість: запушити гілку, відкрити чи оновити PR і дочекатися зелених
+  `linux-test` + `windows-test`. Причина заборони — історія вичерпання диска:
+  профілі `[profile.dev.package."*"] opt-level = 3` разом із типовим debuginfo
+  дають дуже важкі dev-артефакти, а per-worktree `target/` кеші кількох
+  паралельних агентів розмножували ці артефакти в кожному worktree. Разом це
+  з'їло понад 80 GB диска й наситило CPU/RAM машини власника, коли агенти
+  збирали проєкт одночасно. CI на GitHub Actions ізолює це навантаження поза
+  машиною власника і тому є тепер типовим раннером компіляції, Clippy й тестів.
+- **MUST** Ніколи не створювати per-worktree `target/`. Кожен такий каталог —
+  це дублікат усіх залежностей і артефактів саме цього worktree; паралельні
+  агенти множать його без жодної користі.
+- **MUST** Локальна компіляція чи запуск — лише за явного дозволу власника
+  (наприклад, ручна жива перевірка аудіо чи знімок через `scripts/ux/shot.sh`)
+  і лише так:
+  1. Серіалізувати через `flock /tmp/kfxl-build.lock <cmd>` — ніколи дві
+     локальні збірки одночасно.
+  2. Використовувати єдиний спільний `CARGO_TARGET_DIR=/tmp/kfxl-target`,
+     **ніколи** `./target` усередині worktree.
+  3. Обмежити CPU, I/O, RAM і диск:
+     `nice -n 19 ionice -c 3 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 RUSTFLAGS="-C debuginfo=0"`.
+  4. Не запускати `--release` локально без явного прохання і негайно прибирати
+     будь-який випадковий worktree `target/`.
+- **MUST** CI на Linux і Windows: `cargo clippy --locked --all-targets -- -D warnings`
+  і `cargo test --locked` замість окремих `--lib` / `--bin`
+  (`KFXL_NO_UPDATE_CHECK=1 cargo test --locked`; без фільтрів він запускає й
+  `tests/mixer_effects.rs` та `tests/vocal_synthetic.rs`).
   Тести, яким потрібен реальний voicebank, мережа, Wine чи аудіопристрій, вмикаються лише
   явною змінною `KFXL_*` і пишуть у лог, що їх пропущено.
 - **SHOULD** `cargo-deny` (ліцензії й advisories) у PR, де змінюються `Cargo.toml` /
@@ -125,9 +152,16 @@
   відкрити знову, експортувати офлайн. Для мосту плагінів додатково перевірити реальний
   VST через yabridge: відкрити й закрити редактор, переконатися, що звук є і після
   повторного відкриття проєкту. Записати в PR ОС, backend, плагін, sample rate, буфер і
-  результат.
+  результат. Якщо така перевірка потребує локальної компіляції чи запуску, вона підпадає
+  під правило вище: лише за явного дозволу власника і лише через
+  `flock /tmp/kfxl-build.lock` зі спільним `CARGO_TARGET_DIR=/tmp/kfxl-target`
+  та обмеженнями `nice`/`ionice`/`CARGO_BUILD_JOBS=2`/`CARGO_INCREMENTAL=0`/
+  `RUSTFLAGS="-C debuginfo=0"`.
 - **MUST** для змін UI: перевірка за [`docs/ui-rules.md`](ui-rules.md) і скріншот через
-  `scripts/ux/shot.sh` у темній і світлій темі.
+  `scripts/ux/shot.sh` у темній і світлій темі. Скріншот через `shot.sh` — це теж
+  локальний запуск: лише за явним дозволом власника, серіалізовано через
+  `flock /tmp/kfxl-build.lock` і зі спільним `CARGO_TARGET_DIR=/tmp/kfxl-target`,
+  ніколи з per-worktree `target/`.
 - Windows CI перевіряє збірку й автотести, але не реальні WASAPI/ASIO-пристрої. Якщо в
   релізі є зміни аудіо для Windows, які на справжньому пристрої не перевірялися, це прямо
   пишеться в нотатках релізу.
@@ -144,6 +178,18 @@
   окремому `WINEPREFIX`. Чужі процеси Wine чи PipeWire не зупиняти.
 - **MUST** Рендери, логи й скріншоти зберігаються в `/tmp/kfxl-*` або `artifacts/<branch>/`,
   а не в корені репозиторію.
+- **MUST** Гігієна worktree й диска: мертві worktree прибирати через
+  `git worktree prune`, завершені worktree видаляти одразу після злиття PR,
+  локальні кеші збірок ніколи не накопичувати. Per-worktree `target/` заборонено
+  (див. §6): саме розмноження таких кешів паралельними агентами разом із
+  `[profile.dev.package."*"] opt-level = 3` і типовим debuginfo спричинило
+  понад 80 GB на диску та насичення CPU/RAM.
+- **MUST** Локальні збірки (лише за явного дозволу власника, див. §6) серіалізуються
+  через `flock /tmp/kfxl-build.lock` — ніколи дві одночасно — і пишуть в єдиний
+  спільний `CARGO_TARGET_DIR=/tmp/kfxl-target` з обмеженнями
+  `nice -n 19 ionice -c 3 CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 RUSTFLAGS="-C debuginfo=0"`.
+  Типова перевірка якості — GitHub Actions CI (`linux-test` + `windows-test`),
+  а не локальна машина.
 - **MUST** Під час передачі роботи вказати HEAD, що зроблено, що перевірено, що не
   перевірено і що лишилося.
 - Інструкції для агентів зібрані в `AGENTS.md`. `CLAUDE.md` і `GEMINI.md` лише посилаються
