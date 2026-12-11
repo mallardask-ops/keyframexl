@@ -327,6 +327,13 @@ pub struct FxSender {
     /// The same for synth channels' own effects: (channel, slot) → kind.
     sent_synth: Vec<(u64, usize, FxKind)>,
     rate: f32,
+    /// Set by `invalidate`: the next sync must rebuild even if the sent
+    /// signature still matches (a slot outside the sent table, for example).
+    dirty: bool,
+    /// Full rebuild passes run so far (fast-path skips are not counted).
+    sync_runs: u64,
+    /// Publishes skipped by the exact fast-path pre-check.
+    sync_skips: u64,
 }
 
 /// Audio side: installs states before the block runs.
@@ -345,6 +352,9 @@ pub fn fx_link(rate: u32) -> (FxSender, FxReceiver) {
             sent: Vec::new(),
             sent_synth: Vec::new(),
             rate: rate as f32,
+            dirty: true,
+            sync_runs: 0,
+            sync_skips: 0,
         },
         FxReceiver { rx, trash },
     )
@@ -373,10 +383,73 @@ impl FxSender {
         {
             *s = None;
         }
+        self.dirty = true;
+    }
+
+    /// Full FX rebuild passes run so far. A publish whose slots already
+    /// match what was sent (a pan or volume move, say) takes the fast path
+    /// in `sync` and is not counted here.
+    pub fn sync_runs(&self) -> u64 {
+        self.sync_runs
+    }
+
+    /// Publishes skipped by the fast-path pre-check so far.
+    pub fn sync_skips(&self) -> u64 {
+        self.sync_skips
+    }
+
+    /// Exact pre-check: every slot `sync` would build a state for already
+    /// has that kind (and impulse response) sent. Compares `&Path`
+    /// references, so an unchanged publish clones nothing — the old code
+    /// cloned every slot's `PathBuf` just to compare it. Derived from the
+    /// song itself, so it cannot miss a change the way a hand-bumped
+    /// version counter at the edit sites could.
+    fn sig_matches(&self, song: &Song) -> bool {
+        if self.sent.len() < song.mixer.len() {
+            return false;
+        }
+        for (t, track) in song.mixer.iter().enumerate() {
+            let sent = &self.sent[t];
+            if sent.len() < track.fx.len() {
+                return false;
+            }
+            for (k, slot) in track.fx.iter().enumerate() {
+                let unchanged = matches!(&sent[k], Some((kind, ir)) if *kind == slot.kind && ir.as_deref() == slot.ir.as_deref());
+                if !unchanged {
+                    return false;
+                }
+            }
+        }
+        for inst in &song.instruments {
+            let crate::sequence::InstrumentKind::Synth { patch } = &inst.kind else {
+                continue;
+            };
+            for (k, slot) in patch.fx.iter().enumerate() {
+                let known = self
+                    .sent_synth
+                    .iter()
+                    .find(|&&(i, s, _)| i == inst.id && s == k);
+                if !known.is_some_and(|&(_, _, kind)| kind == slot.kind) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     pub fn sync(&mut self, song: &Song) -> usize {
         self.tick();
+        // Fast path: nothing the state builder reads (slot kinds, impulse
+        // responses, synth effect kinds) changed since the last pass, so
+        // there is nothing new to build or send. A slot whose send failed
+        // on a full ring is absent from `sent`, so the next sync still
+        // reruns the pass and retries it.
+        if !self.dirty && self.sig_matches(song) {
+            self.sync_skips += 1;
+            return 0;
+        }
+        self.sync_runs += 1;
+        self.dirty = false;
         let mut count = 0;
         if self.sent.len() < song.mixer.len() {
             self.sent.resize_with(song.mixer.len(), Vec::new);
@@ -387,8 +460,10 @@ impl FxSender {
                 sent.resize(track.fx.len(), None);
             }
             for (k, slot) in track.fx.iter().enumerate() {
-                let want = (slot.kind, slot.ir.clone());
-                if sent[k].as_ref() == Some(&want) {
+                // Compare by reference first; clone the path only when the
+                // slot actually changed and its new state is sent below.
+                let unchanged = matches!(&sent[k], Some((kind, ir)) if *kind == slot.kind && ir.as_deref() == slot.ir.as_deref());
+                if unchanged {
                     continue;
                 }
                 let envelope = FxEnvelope {
@@ -403,7 +478,7 @@ impl FxSender {
                 // Ring full: leave it unsent; the next sync retries (the engine
                 // builds its own meanwhile).
                 if self.tx.push(envelope).is_ok() {
-                    sent[k] = Some(want);
+                    sent[k] = Some((slot.kind, slot.ir.clone()));
                     count += 1;
                 }
             }
@@ -609,6 +684,107 @@ mod tests {
         let mut out = vec![0.0; 1024];
         engine.process(&song, 1, false, 0, &mut out, true);
         assert!(out.iter().all(|x| x.is_finite()));
+    }
+
+    #[test]
+    fn pan_only_publishes_skip_the_fx_rebuild_but_kind_ir_and_synth_changes_run_it() {
+        use crate::fx::FxSlot;
+        let mut song = Song::default();
+        song.mixer[1].fx.push(FxSlot::new(FxKind::Reverb));
+        song.mixer[1].fx[0].ir = Some("a.wav".into());
+        let (mut tx, _rx) = fx_link(48_000);
+        assert_eq!(tx.sync(&song), 1);
+        assert_eq!(tx.sync_runs(), 1);
+        // Pan/volume moves never reach the state builder: the exact
+        // pre-check matches and the pass is skipped.
+        song.mixer[1].pan = -0.5;
+        song.mixer[1].volume = 0.25;
+        song.instruments[0].pan = 0.75;
+        assert_eq!(tx.sync(&song), 0);
+        assert_eq!(tx.sync_runs(), 1, "pan-only publish ran a rebuild pass");
+        assert_eq!(tx.sync_skips(), 1);
+        // A new impulse response still rebuilds the slot.
+        song.mixer[1].fx[0].ir = Some("b.wav".into());
+        assert_eq!(tx.sync(&song), 1, "a new impulse response must rebuild");
+        assert_eq!(tx.sync_runs(), 2);
+        // As does a kind change.
+        song.mixer[1].fx[0] = FxSlot::new(FxKind::Delay);
+        assert_eq!(tx.sync(&song), 1, "a kind change must rebuild");
+        // A synth channel gaining its own effect runs the pass too.
+        let mut patch = crate::synth::SynthPatch::default();
+        patch.fx.push(FxSlot::new(FxKind::Drive));
+        song.instruments[0].kind = crate::sequence::InstrumentKind::Synth { patch };
+        assert_eq!(tx.sync(&song), 1, "a synth effect must rebuild");
+        if let crate::sequence::InstrumentKind::Synth { patch } = &mut song.instruments[0].kind {
+            patch.fx[0] = FxSlot::new(FxKind::Chorus);
+        }
+        assert_eq!(tx.sync(&song), 1, "a synth effect change must rebuild");
+        // And invalidate forces a rebuild even when nothing changed.
+        tx.invalidate(1, 0);
+        assert_eq!(tx.sync(&song), 1, "invalidate must rebuild");
+    }
+
+    /// E2-style ignored bench: a pan drag publishing a large project.
+    /// Release only: `cargo test --release -- --ignored --nocapture bench_publish`.
+    #[test]
+    #[ignore]
+    fn bench_publish_pan_drag_large_project() {
+        use crate::fx::FxSlot;
+        use crate::sequence::{BAR, InstrumentKind, MixerTrack, Note, Pattern, Tick};
+        use crate::vocal::Voice;
+        let mut song = Song::default();
+        let vocal = song.add_channel(
+            "Vocal",
+            InstrumentKind::Vocal {
+                voice: Voice::new("", ""),
+            },
+        );
+        song.patterns.clear();
+        let pat_len = BAR * 16;
+        for pid in 1..=100u64 {
+            let mut p = Pattern::new(pid, &format!("P{pid}"));
+            p.length = pat_len;
+            for i in 0..2000usize {
+                let start = ((i * 7919) % (pat_len as usize)) as Tick;
+                let mut note = Note::new(vocal, start, 120, 60, 100);
+                note.id = pid * 10_000 + i as u64;
+                p.lyrics.insert(note.id, "a".into());
+                p.notes.push(note);
+            }
+            song.patterns.push(Arc::new(p));
+        }
+        while song.mixer.len() < 128 {
+            let at = song.mixer.len();
+            song.mixer.push(MixerTrack::new(&format!("Insert {at}")));
+        }
+        for (t, track) in song.mixer.iter_mut().enumerate() {
+            track.fx.push(FxSlot::new(FxKind::Convolution));
+            track.fx[0].ir = Some(format!("ir{t}.wav").into());
+        }
+        let (mut fx, _fx_rx) = fx_link(48_000);
+        let host = crate::vocal::host::Host::new();
+        assert_eq!(fx.sync(&song), 128);
+        host.update(&song, 48_000);
+        assert_eq!((fx.sync_runs(), host.plan_runs()), (1, 1));
+        let iters = 200u32;
+        let t0 = std::time::Instant::now();
+        for i in 0..iters {
+            let mut next = song.clone();
+            next.mixer[1].pan = -1.0 + 2.0 * (i as f32) / (iters as f32);
+            fx.sync(&next);
+            host.update(&next, 48_000);
+        }
+        let dt = t0.elapsed();
+        eprintln!(
+            "pan-drag publish: {:?}/iter, fx runs {} skips {}, vocal plans {} skips {}",
+            dt / iters,
+            fx.sync_runs(),
+            fx.sync_skips(),
+            host.plan_runs(),
+            host.plan_skips()
+        );
+        assert_eq!(fx.sync_runs(), 1, "pan drags must not rebuild FX states");
+        assert_eq!(host.plan_runs(), 1, "pan drags must not replan phrases");
     }
 
     #[test]

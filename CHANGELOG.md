@@ -32,6 +32,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   and thousands of notes now play smoothly at low audio buffers without
   scanning every note on every block, while keeping offline renders
   byte-for-byte identical.
+- **Live editing performance**: moving faders, pans and automation in large
+  projects no longer rebuilds mixer effects or replans singing voices on
+  every step, so parameter drags stay smooth while real effect, note and
+  lyric changes still apply immediately.
 
 ### Fixed
 - Effects on pause: mixer and synth effect tails (reverb, delay, chorus, etc.)
