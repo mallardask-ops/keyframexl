@@ -18,6 +18,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
 - **Playlist toolbar**: added a Snap grid selector and a *Follow playhead*
   toggle directly to the Playlist header (and Snap to the Playlist menu).
 - **Piano roll performance**: large patterns with thousands of notes now scroll, zoom, and edit smoothly by rendering and hit-testing only the visible viewport.
+- **Playlist playback performance**: large arrangements with hundreds of clips
+  and thousands of notes now play smoothly at low audio buffers without
+  scanning every note on every block, while keeping offline renders
+  byte-for-byte identical.
 
 ### Fixed
 - Effects on pause: mixer and synth effect tails (reverb, delay, chorus, etc.)

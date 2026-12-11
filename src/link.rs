@@ -13,6 +13,7 @@
 use crate::automation::Target;
 use crate::engine::Engine;
 use crate::fx::{FxKind, FxState};
+use crate::hit_index::HitIndex;
 use crate::sequence::Song;
 use rtrb::{Consumer, Producer, PushError, RingBuffer};
 use std::ptr;
@@ -118,21 +119,32 @@ impl<T> Drop for TrashStack<T> {
     }
 }
 
+/// Song snapshot paired with its prebuilt hit-collection index so the audio
+/// thread swaps both atomically without allocating, sorting, or freeing.
+/// The packet rides inside a pre-allocated [`TrashNode`] on the existing
+/// trash stack, so replaced packets are still freed only on the UI thread.
+struct SongPacket {
+    song: Arc<Song>,
+    index: Arc<HitIndex>,
+}
+
 /// UI side: send songs, free the ones the audio thread has replaced.
 pub struct SongSender {
-    tx: Producer<(u64, Box<TrashNode<Arc<Song>>>)>,
-    trash: Arc<TrashStack<Arc<Song>>>,
+    tx: Producer<(u64, Box<TrashNode<SongPacket>>)>,
+    trash: Arc<TrashStack<SongPacket>>,
     /// The newest song when the ring was full; retried by [`SongSender::tick`].
-    pending: Option<(u64, Box<TrashNode<Arc<Song>>>)>,
+    pending: Option<(u64, Box<TrashNode<SongPacket>>)>,
+    /// Most recently built index, used to reuse unchanged `Arc<Pattern>` tables.
+    last_index: Arc<HitIndex>,
     /// Generation of the newest song handed to `send` (0 = the initial song).
     generation: u64,
 }
 
 /// Audio side: the song to play now.
 pub struct SongReceiver {
-    rx: Consumer<(u64, Box<TrashNode<Arc<Song>>>)>,
-    trash: Arc<TrashStack<Arc<Song>>>,
-    current: Box<TrashNode<Arc<Song>>>,
+    rx: Consumer<(u64, Box<TrashNode<SongPacket>>)>,
+    trash: Arc<TrashStack<SongPacket>>,
+    current: Box<TrashNode<SongPacket>>,
     /// Generation of `current`.
     generation: u64,
 }
@@ -140,17 +152,20 @@ pub struct SongReceiver {
 pub fn song_link(song: Song) -> (SongSender, SongReceiver) {
     let (tx, rx) = RingBuffer::new(SEND_CAP);
     let trash = Arc::new(TrashStack::new());
+    let song = Arc::new(song);
+    let index = Arc::new(HitIndex::build_incremental(&song, None));
     (
         SongSender {
             tx,
             trash: Arc::clone(&trash),
             pending: None,
+            last_index: Arc::clone(&index),
             generation: 0,
         },
         SongReceiver {
             rx,
             trash,
-            current: Box::new(TrashNode::new(Arc::new(song))),
+            current: Box::new(TrashNode::new(SongPacket { song, index })),
             generation: 0,
         },
     )
@@ -158,9 +173,16 @@ pub fn song_link(song: Song) -> (SongSender, SongReceiver) {
 
 impl SongSender {
     /// Queue `song` for the audio thread. Never blocks; latest wins when full.
+    /// Builds the song's hit index here (UI thread), reusing unchanged
+    /// pattern tables from the previous song.
     pub fn send(&mut self, song: Arc<Song>) {
+        let index = Arc::new(HitIndex::build_incremental(&song, Some(&self.last_index)));
+        self.last_index = Arc::clone(&index);
         self.generation += 1;
-        self.pending = Some((self.generation, Box::new(TrashNode::new(song))));
+        self.pending = Some((
+            self.generation,
+            Box::new(TrashNode::new(SongPacket { song, index })),
+        ));
         self.tick();
     }
 
@@ -203,7 +225,7 @@ impl SongReceiver {
             changed = true;
             self.trash.push(old);
         }
-        (&self.current.value, changed)
+        (&self.current.value.song, changed)
     }
 
     /// Generation of the song playing now (0 = the initial song).
@@ -212,7 +234,12 @@ impl SongReceiver {
     }
 
     pub fn current(&self) -> &Song {
-        &self.current.value
+        &self.current.value.song
+    }
+
+    /// Prebuilt hit-collection index matching [`Self::current`].
+    pub fn hit_index(&self) -> &HitIndex {
+        &self.current.value.index
     }
 }
 
@@ -847,7 +874,13 @@ mod realtime_tests {
             weaks.push(Arc::downgrade(&arc));
             tx.generation += 1;
             tx.tx
-                .push((tx.generation, Box::new(TrashNode::new(arc))))
+                .push((
+                    tx.generation,
+                    Box::new(TrashNode::new(SongPacket {
+                        song: arc,
+                        index: Arc::new(crate::hit_index::HitIndex::default()),
+                    })),
+                ))
                 .expect("send ring drained every iteration");
 
             let envelope = FxEnvelope {
@@ -905,7 +938,13 @@ mod realtime_tests {
             weaks.push(Arc::downgrade(&arc));
             tx.generation += 1;
             tx.tx
-                .push((tx.generation, Box::new(TrashNode::new(arc))))
+                .push((
+                    tx.generation,
+                    Box::new(TrashNode::new(SongPacket {
+                        song: arc,
+                        index: Arc::new(crate::hit_index::HitIndex::default()),
+                    })),
+                ))
                 .unwrap();
             rx.update();
         }
@@ -916,5 +955,64 @@ mod realtime_tests {
             weaks.iter().all(|w| w.upgrade().is_none()),
             "undrained trash nodes must be freed when the link is dropped"
         );
+    }
+
+    #[test]
+    fn the_indexed_song_mode_audio_block_neither_allocates_nor_frees() {
+        use crate::sequence::{BAR, Clip};
+        let mut song = Song::default();
+        for s in 0..16 {
+            song.add_note(1, Note::new(1, s * STEP, STEP, 60, 100));
+        }
+        for bar in 0..8 {
+            song.clips.push(Clip::new(1, bar * BAR, 0));
+        }
+        let (mut tx, mut rx) = song_link(Song::default());
+        let mut engine = Engine::new(48_000);
+        engine.reserve(128, 1024);
+        let mut out = vec![0.0f32; 1024];
+        tx.send(Arc::new(song.clone()));
+        let mut at = 0u64;
+        let first = alloc_probe::count(|| {
+            for _ in 0..100 {
+                rx.update();
+                at = engine.process_with_index(
+                    rx.current(),
+                    rx.hit_index(),
+                    1,
+                    true,
+                    at,
+                    &mut out,
+                    true,
+                );
+            }
+        });
+        let mut edited = song.clone();
+        edited
+            .pattern_mut(1)
+            .unwrap()
+            .notes
+            .push(Note::new(1, STEP / 2, STEP, 67, 100));
+        tx.send(Arc::new(edited));
+        let second = alloc_probe::count(|| {
+            for _ in 0..100 {
+                rx.update();
+                at = engine.process_with_index(
+                    rx.current(),
+                    rx.hit_index(),
+                    1,
+                    true,
+                    at,
+                    &mut out,
+                    true,
+                );
+            }
+        });
+        assert_eq!(
+            (first, second),
+            (0, 0),
+            "allocations or frees in indexed song-mode audio path"
+        );
+        assert_eq!(tx.tick(), 1);
     }
 }
