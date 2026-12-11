@@ -289,7 +289,7 @@ impl Host {
                 clips: song.clips.clone(),
                 muted_tracks: song.tracks.iter().map(|t| t.muted).collect(),
                 vocals,
-                patterns: song.patterns.iter().cloned().collect(),
+                patterns: song.patterns.to_vec(),
             });
         }
         {
