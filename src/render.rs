@@ -9,6 +9,8 @@ use crate::sequence::{Song, loop_frames};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+mod parallel;
+
 pub const RATE: u32 = 48_000;
 /// Longest tail rendered after the end (reverbs, long releases).
 pub const MAX_TAIL_SECONDS: f64 = 30.0;
@@ -249,79 +251,18 @@ pub fn render_range(
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(f32),
 ) -> Option<Vec<[f32; 2]>> {
-    let range = range.filter(|(a, b)| song_mode && b > a && *a >= 0);
-    let cut;
-    let song = match range {
-        Some(r) => {
-            cut = cut_to(song, r);
-            &cut
-        }
-        None => song,
-    };
-    // Stretched zones: made now where stale, as playback would have them.
-    let fresh;
-    let song = if crate::sampler::stale_stretches(song).is_empty() {
-        song
-    } else {
-        let mut s = song.clone();
-        crate::sampler::refresh_stretch(&mut s);
-        fresh = s;
-        &fresh
-    };
+    let (song, range) = prepare(song, song_mode, range);
+    let song = &*song;
     let mut engine = Engine::new(rate);
     engine.clip_output = false;
-    if song
-        .instruments
-        .iter()
-        .any(|i| matches!(i.kind, crate::sequence::InstrumentKind::Vocal { .. }))
-    {
-        // Singing is rendered ahead; an export waits for it.
-        engine.vocal.store(std::sync::Arc::new(
-            crate::vocal::host::render_all(song, rate).0,
-        ));
+    if let Some(vocal) = vocals(song, rate) {
+        engine.vocal.store(vocal);
     }
-    // Plugins may take their time while rendering and switch to offline mode
-    // (restored on every way out, including cancel).
-    struct Offline(Vec<crate::plugin::Shared>);
-    impl Drop for Offline {
-        fn drop(&mut self) {
-            for p in &self.0 {
-                if let Ok(mut processor) = p.lock() {
-                    processor.finish_offline();
-                }
-            }
-            crate::plugin::OFFLINE.store(false, std::sync::atomic::Ordering::Release);
-        }
+    let (_offline, used) = go_offline(song, plugins);
+    for (id, p) in used {
+        engine.adopt_plugin(crate::plugin::Instance::new(id, p));
     }
-    let mut prepared: Vec<crate::plugin::Shared> = Vec::new();
-    let _offline = (!plugins.0.is_empty()).then(|| {
-        crate::plugin::OFFLINE.store(true, std::sync::atomic::Ordering::Release);
-        for (id, p) in &plugins.0 {
-            if song
-                .instruments
-                .iter()
-                .any(|i| i.muted && i.plugin().is_some_and(|r| r.id == *id))
-            {
-                continue;
-            }
-            if let Ok(mut processor) = p.lock() {
-                processor.prepare_offline();
-            }
-            prepared.push(p.clone());
-            engine.adopt_plugin(crate::plugin::Instance::new(*id, p.clone()));
-        }
-        Offline(prepared)
-    });
-    let realtime = plugins
-        .0
-        .iter()
-        .any(|(id, p)| {
-            song.instruments
-                .iter()
-                .any(|i| !i.muted && i.plugin().is_some_and(|r| r.id == *id))
-                && p.lock().is_ok_and(|p| p.needs_realtime())
-        })
-        .then(std::time::Instant::now);
+    let realtime = needs_realtime(song, plugins).then(std::time::Instant::now);
     let pace = |pos| {
         if let Some(start) = realtime
             && let Some(wait) = (start
@@ -331,19 +272,7 @@ pub fn render_range(
             std::thread::sleep(wait);
         }
     };
-    // The first frame and how many: the whole loop, or the selection.
-    let (first, length) = match range {
-        Some((a, b)) => {
-            let table = crate::tempo::effective_tempo_map(song)
-                .map(|m| crate::tempo::TempoTable::build(&m, song.tempo, rate));
-            let (s, e) = (
-                crate::sequence::tick_frames(song, table.as_ref(), a, rate),
-                crate::sequence::tick_frames(song, table.as_ref(), b, rate),
-            );
-            (s, e.saturating_sub(s).max(1))
-        }
-        None => (0, loop_frames(song, pattern, song_mode, rate).max(1)),
-    };
+    let (first, length) = span(song, pattern, song_mode, range, rate);
     let cap = length + (MAX_TAIL_SECONDS * rate as f64) as u64;
     let silent_needed = (SILENT_RUN_SECONDS * rate as f64) as u64;
     let mut main_peak = 0.0f32;
@@ -410,6 +339,12 @@ pub fn render_range(
         left -= n;
     }
     out.drain(..(lag * 2).min(out.len()));
+    progress(1.0);
+    Some(finish(&out, length, tail))
+}
+
+/// Interleaved samples as frames, the tail folded onto the start for Wrap.
+fn finish(out: &[f32], length: u64, tail: Tail) -> Vec<[f32; 2]> {
     let mut frames: Vec<[f32; 2]> = out
         .as_chunks::<2>()
         .0
@@ -424,8 +359,114 @@ pub fn render_range(
             d[1] += f[1];
         }
     }
-    progress(1.0);
-    Some(frames)
+    frames
+}
+
+/// The song as an export plays it: cut to the selection (song mode, a
+/// valid range only) and with stale stretched zones made, as playback
+/// would have them. Returns the range that applies.
+fn prepare(
+    song: &Song,
+    song_mode: bool,
+    range: Option<(crate::sequence::Tick, crate::sequence::Tick)>,
+) -> (
+    std::borrow::Cow<'_, Song>,
+    Option<(crate::sequence::Tick, crate::sequence::Tick)>,
+) {
+    let range = range.filter(|(a, b)| song_mode && b > a && *a >= 0);
+    let mut song = match range {
+        Some(r) => std::borrow::Cow::Owned(cut_to(song, r)),
+        None => std::borrow::Cow::Borrowed(song),
+    };
+    if !crate::sampler::stale_stretches(&song).is_empty() {
+        crate::sampler::refresh_stretch(song.to_mut());
+    }
+    (song, range)
+}
+
+/// Singing is rendered ahead; an export waits for it.
+fn vocals(song: &Song, rate: u32) -> Option<std::sync::Arc<crate::vocal::VocalMap>> {
+    song.instruments
+        .iter()
+        .any(|i| matches!(i.kind, crate::sequence::InstrumentKind::Vocal { .. }))
+        .then(|| std::sync::Arc::new(crate::vocal::host::render_all(song, rate).0))
+}
+
+/// Plugins switched to offline mode for a render; restored on every way
+/// out, including cancel.
+struct Offline(Vec<crate::plugin::Shared>);
+
+impl Drop for Offline {
+    fn drop(&mut self) {
+        for p in &self.0 {
+            if let Ok(mut processor) = p.lock() {
+                processor.finish_offline();
+            }
+        }
+        crate::plugin::OFFLINE.store(false, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Switch the plugins a render uses (all but muted channels' instruments)
+/// to offline mode, where they may take their time. Returns the guard that
+/// switches them back and the plugins to install.
+fn go_offline(
+    song: &Song,
+    plugins: &Plugins,
+) -> (Option<Offline>, Vec<(u64, crate::plugin::Shared)>) {
+    if plugins.0.is_empty() {
+        return (None, Vec::new());
+    }
+    crate::plugin::OFFLINE.store(true, std::sync::atomic::Ordering::Release);
+    let mut used = Vec::new();
+    for (id, p) in &plugins.0 {
+        if song
+            .instruments
+            .iter()
+            .any(|i| i.muted && i.plugin().is_some_and(|r| r.id == *id))
+        {
+            continue;
+        }
+        if let Ok(mut processor) = p.lock() {
+            processor.prepare_offline();
+        }
+        used.push((*id, p.clone()));
+    }
+    let guard = Offline(used.iter().map(|(_, p)| p.clone()).collect());
+    (Some(guard), used)
+}
+
+/// A sounding channel's plugin only plays at real speed (FL native
+/// generators): the render waits for the clock.
+fn needs_realtime(song: &Song, plugins: &Plugins) -> bool {
+    plugins.0.iter().any(|(id, p)| {
+        song.instruments
+            .iter()
+            .any(|i| !i.muted && i.plugin().is_some_and(|r| r.id == *id))
+            && p.lock().is_ok_and(|p| p.needs_realtime())
+    })
+}
+
+/// The first frame and how many: the whole loop, or the selection.
+fn span(
+    song: &Song,
+    pattern: u64,
+    song_mode: bool,
+    range: Option<(crate::sequence::Tick, crate::sequence::Tick)>,
+    rate: u32,
+) -> (u64, u64) {
+    match range {
+        Some((a, b)) => {
+            let table = crate::tempo::effective_tempo_map(song)
+                .map(|m| crate::tempo::TempoTable::build(&m, song.tempo, rate));
+            let (s, e) = (
+                crate::sequence::tick_frames(song, table.as_ref(), a, rate),
+                crate::sequence::tick_frames(song, table.as_ref(), b, rate),
+            );
+            (s, e.saturating_sub(s).max(1))
+        }
+        None => (0, loop_frames(song, pattern, song_mode, rate).max(1)),
+    }
 }
 
 pub fn peak(frames: &[[f32; 2]]) -> f32 {
@@ -560,7 +601,8 @@ pub fn output_path(base: &Path, format: Format) -> PathBuf {
 /// Render and write every format; reports progress. Completed files are kept
 /// even when a later format fails (FL keeps finished formats).
 pub fn run(job: &Job, cancel: &AtomicBool, send: &mut dyn FnMut(Progress)) {
-    let mut frames = match render_range(
+    let mut progress = |p| send(Progress::Rendering(p));
+    let rendered = parallel::render_range(
         &job.song,
         job.pattern,
         job.song_mode,
@@ -569,8 +611,22 @@ pub fn run(job: &Job, cancel: &AtomicBool, send: &mut dyn FnMut(Progress)) {
         job.rate,
         &job.plugins,
         cancel,
-        &mut |p| send(Progress::Rendering(p)),
-    ) {
+        &mut progress,
+    )
+    .unwrap_or_else(|| {
+        render_range(
+            &job.song,
+            job.pattern,
+            job.song_mode,
+            job.range,
+            job.tail,
+            job.rate,
+            &job.plugins,
+            cancel,
+            &mut progress,
+        )
+    });
+    let mut frames = match rendered {
         Some(f) => f,
         None => return send(Progress::Cancelled),
     };

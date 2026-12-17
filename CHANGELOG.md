@@ -24,6 +24,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   playhead, and dragging the Forge waveform out works like any sample drag.
 
 ### Changed
+- **Faster export**: WAV, FLAC and MP3 exports now render on several
+  CPU cores. Channels and inserts that only meet at Master render side by
+  side. Songs that send everything to one shared bus, or that use an FL
+  native generator, still render on one core.
 - **Deck toggle icons**: Metronome, Count-in and Wait for input now use the
   same Phosphor icon set as the typing-keyboard and Multilink keys, so the
   five transport toggles read as one bank.

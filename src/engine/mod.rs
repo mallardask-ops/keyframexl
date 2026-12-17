@@ -139,6 +139,9 @@ pub struct Engine {
     hit_index: crate::hit_index::HitIndex,
     /// `true` once `reserve` ran (RT audio mode: never allocate in `process`).
     reserved: bool,
+    /// Offline only: interleaved samples added to Master this block, the
+    /// other tracks' sum in a multi-core export (`process_master_input`).
+    master_input: Vec<f32>,
 }
 
 impl Engine {
@@ -222,6 +225,7 @@ impl Engine {
             fx_quiet: 0,
             hit_index: crate::hit_index::HitIndex::default(),
             reserved: false,
+            master_input: Vec::new(),
         }
     }
 }
