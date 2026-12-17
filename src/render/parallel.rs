@@ -326,9 +326,10 @@ fn feed(parts: &[Mutex<Part>], need: u64, t: Timeline, cores: usize, sum: &mut [
         });
     }
     sum.fill(0.0);
+    let n = sum.len();
     for p in parts {
         let mut p = lock(p);
-        for (d, s) in sum.iter_mut().zip(p.ready.drain(..sum.len())) {
+        for (d, s) in sum.iter_mut().zip(p.ready.drain(..n)) {
             *d += s;
         }
     }
