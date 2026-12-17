@@ -441,7 +441,7 @@ define_strings! {
         smp_bipolar_tip, smp_val_out_of_range, smp_no_zones, smp_editing_zone,
         smp_scope_all, smp_scope_zone, smp_audition_tip, smp_zone_map_tip,
         smp_strip_tag, smp_k_velocity, smp_k_velocity_hint, smp_k_all_attack_hint,
-        smp_k_all_release_hint, smp_k_tone, smp_k_tone_hint, smp_vel_graph_tip,
+        smp_k_all_release_hint, smp_k_tone, smp_k_tone_hint, smp_tone_open, smp_vel_graph_tip,
         smp_vel_range, smp_vel_flat, smp_vel_inverted,
         smp_sec_prog_out, smp_k_volume, smp_k_volume_hint, smp_k_pan, smp_k_pan_hint,
         smp_k_trans, smp_k_trans_hint, smp_k_pb_rng, smp_k_pb_rng_hint,

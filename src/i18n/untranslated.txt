@@ -149,6 +149,7 @@ sampler.rs: -inf dB
 sampler.rs: LFO {}
 sampler.rs: + LFO1→{}
 sampler.rs: + LFO2→{}
+sampler/strip.rs: {:.1} kHz
 script.rs: script line {}: {line}
 settings_ui.rs: 10 min
 settings_ui.rs: {:.1} kHz

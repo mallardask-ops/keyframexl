@@ -1085,6 +1085,7 @@ pub const EN: Strings = Strings {
     smp_k_all_attack_hint: "Rise time of every zone. Each zone keeps its own difference from the others.",
     smp_k_all_release_hint: "Fade after release in every zone. Each zone keeps its own difference from the others.",
     smp_k_tone: "Tone",
+    smp_tone_open: "Open",
     smp_k_tone_hint: "Darker or brighter: moves the lowpass filter of every zone, and adds one where a filter slot is free.",
     smp_vel_graph_tip: "Loudness by velocity, soft (left) to hard (right). The line is the average of all zones, the band shows how much they differ. Includes Velocity → Gain rows on the Modulation tab.",
     smp_vel_range: "+{db} dB",

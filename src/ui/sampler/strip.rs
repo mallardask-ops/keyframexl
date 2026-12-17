@@ -177,6 +177,7 @@ impl App {
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     self.audition_button(ui, id, root);
+                    velocity_graph(ui, tr, preset);
                 });
             });
             ui.horizontal_wrapped(|ui| {
@@ -193,7 +194,6 @@ impl App {
                     t::SMP_SAND,
                 );
                 self.instrument_knobs(ui, id, preset);
-                velocity_graph(ui, tr, preset);
             });
         });
     }
@@ -339,12 +339,22 @@ impl App {
         }
 
         if let Some(shown) = mean_tone(preset) {
+            let open = tr.smp_tone_open;
+            let fmt_tone = move |v: f64| {
+                if v >= OPEN - 1.0 {
+                    open.into()
+                } else if v >= 1000.0 {
+                    format!("{:.1} kHz", v / 1000.0)
+                } else {
+                    format!("{v:.0} Hz")
+                }
+            };
             let tone = P {
                 label: tr.smp_k_tone,
                 min: 20.0,
                 max: OPEN,
                 default: OPEN,
-                fmt: &super::hz,
+                fmt: &fmt_tone,
                 hint: tr.smp_k_tone_hint,
                 log: true,
             };
