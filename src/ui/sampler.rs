@@ -15,6 +15,8 @@ use keyframexl::sampler::{
 use keyframexl::sequence::InstrumentKind;
 use std::sync::Arc;
 
+mod strip;
+
 const TWO_COLUMNS: f32 = 740.0;
 
 /// Per-window editor state: page and zone selection (None = all zones).
@@ -602,8 +604,8 @@ impl App {
                 ui.set_width(ui.available_width());
                 ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
 
-                // 1. Studio Console Header: DWP mark, active zone telemetry, Audition, Scope toggle.
-                self.sampler_header(ui, id, preset, &z, zi, st);
+                // 1. Deck: what the preset holds, audition, and the Instrument knobs.
+                self.sampler_deck(ui, id, preset, z.root);
 
                 // 2. Hero Key × Velocity Map fused to playable Piano Keyboard Strip.
                 self.zone_map(ui, id, preset, st.zone);
@@ -620,23 +622,60 @@ impl App {
                         self.sampler_ui(id).page = p;
                         st.page = p;
                     }
+                    // What the page below edits: one zone or all of them.
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let accent = if st.zone.is_some() {
+                            t::SMP_GOLD
+                        } else {
+                            t::SMP_LOOP
+                        };
+                        let zn_total = preset.zones.len().to_string();
+                        let zn_cur = format!("{:02}", zi + 1);
+                        let all_label = fill(tr.smp_scope_all, &[("n", &zn_total)]);
+                        let cur_label = fill(tr.smp_scope_zone, &[("n", &zn_cur)]);
+                        if let Some(pick) = smp_pills(
+                            ui,
+                            &format!("smp-scope-{id}"),
+                            &[cur_label.as_str(), all_label.as_str()],
+                            st.zone.is_none() as usize,
+                            accent,
+                        ) {
+                            match pick {
+                                0 if st.zone.is_none() => self.sampler_ui(id).zone = Some(zi),
+                                1 => self.sampler_ui(id).zone = None,
+                                _ => {}
+                            }
+                        }
                         let scope_text = match st.zone {
                             Some(i) => {
                                 let n = format!("{:02}", i + 1);
+                                let name = super::instrument::file_name(&z.name);
                                 let lo = super::roll::note_name(z.low);
                                 let hi = super::roll::note_name(z.high);
-                                fill(tr.smp_editing_zone, &[("n", &n), ("lo", &lo), ("hi", &hi)])
+                                let vlo = z.low_velocity.to_string();
+                                let vhi = z.high_velocity.to_string();
+                                fill(
+                                    tr.smp_editing_zone,
+                                    &[
+                                        ("n", &n),
+                                        ("name", &name),
+                                        ("lo", &lo),
+                                        ("hi", &hi),
+                                        ("vlo", &vlo),
+                                        ("vhi", &vhi),
+                                    ],
+                                )
                             }
                             None => tr.smp_global_edit_zones.fmt(lang, preset.zones.len()),
                         };
-                        ui.label(egui::RichText::new(scope_text).font(t::mono(12.0)).color(
-                            if st.zone.is_some() {
-                                t::SMP_GOLD
-                            } else {
-                                t::SMP_LOOP
-                            },
-                        ));
+                        let font = t::mono(12.0);
+                        let room = (ui.available_width() - 8.0).max(40.0);
+                        let shown = kit::elide(ui.painter(), &scope_text, font.clone(), room);
+                        let elided = shown != scope_text;
+                        let label = ui.label(egui::RichText::new(shown).font(font).color(accent));
+                        if elided {
+                            label.on_hover_text(scope_text);
+                        }
                     });
                 });
 
@@ -654,121 +693,6 @@ impl App {
                             _ => self.page_zones(ui, id, preset, st.zone),
                         }
                     });
-            });
-    }
-
-    fn sampler_header(
-        &mut self,
-        ui: &mut Ui,
-        id: u64,
-        preset: &SamplePreset,
-        z: &Zone,
-        zi: usize,
-        st: SamplerUi,
-    ) {
-        let tr = self.tr();
-        egui::Frame::new()
-            .fill(t::SMP_DECK)
-            .stroke(Stroke::new(1.0_f32, t::SMP_LINE))
-            .corner_radius(7.0)
-            .inner_margin(egui::Margin::symmetric(10, 6))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = vec2(8.0, 4.0);
-
-                    let (mark, _) = ui.allocate_exact_size(vec2(26.0, 22.0), Sense::hover());
-                    paint_sampler_mark(ui.painter(), mark);
-                    ui.label(
-                        egui::RichText::new("DWP")
-                            .font(t::semibold(15.0))
-                            .color(t::text()),
-                    );
-
-                    // Zone & audio telemetry badge.
-                    let dur = z.end.saturating_sub(z.offset) as f64 / z.sample_rate.max(1) as f64;
-                    let sample_name = super::instrument::file_name(&z.name);
-                    let meta = format!(
-                        "{} {} · {:02} {} · {} · {:.1} kHz · {}",
-                        preset.zones.len(),
-                        tr.smp_zn_short,
-                        zi + 1,
-                        kit::elide(ui.painter(), &sample_name, t::mono(12.0), 170.0),
-                        super::roll::note_name(z.root),
-                        z.sample_rate as f64 / 1000.0,
-                        secs(dur)
-                    );
-                    ui.label(
-                        egui::RichText::new(meta)
-                            .font(t::mono(12.0))
-                            .color(t::SMP_SAND),
-                    );
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // Current Zone vs All Zones scope toggle.
-                        let zn_total = preset.zones.len().to_string();
-                        let zn_cur = format!("{:02}", zi + 1);
-                        let all_label = fill(tr.smp_scope_all, &[("n", &zn_total)]);
-                        let cur_label = fill(tr.smp_scope_zone, &[("n", &zn_cur)]);
-                        if let Some(pick) = smp_pills(
-                            ui,
-                            &format!("smp-scope-{id}"),
-                            &[cur_label.as_str(), all_label.as_str()],
-                            st.zone.is_none() as usize,
-                            if st.zone.is_some() {
-                                t::SMP_GOLD
-                            } else {
-                                t::SMP_LOOP
-                            },
-                        ) {
-                            match pick {
-                                0 if st.zone.is_none() => self.sampler_ui(id).zone = Some(0),
-                                1 => self.sampler_ui(id).zone = None,
-                                _ => {}
-                            }
-                        }
-
-                        // Hold-to-audition button playing the active zone's root note.
-                        let aud_id = ui.id().with(("smp-aud-btn", id));
-                        let (btn_rect, btn_resp) =
-                            ui.allocate_exact_size(vec2(88.0, 24.0), Sense::click_and_drag());
-                        let held_now = btn_resp.is_pointer_button_down_on();
-                        let was_held: bool = ui.data(|d| d.get_temp(aud_id)).unwrap_or(false);
-                        if held_now {
-                            self.hold_note(id, z.root, 104);
-                        } else if was_held {
-                            self.release_note();
-                        }
-                        ui.data_mut(|d| d.insert_temp(aud_id, held_now));
-
-                        let p = ui.painter();
-                        p.rect_filled(
-                            btn_rect,
-                            5.0,
-                            if held_now {
-                                t::SMP_GOLD
-                            } else if btn_resp.hovered() {
-                                t::SMP_DECK_HI
-                            } else {
-                                t::SMP_WELL
-                            },
-                        );
-                        p.rect_stroke(
-                            btn_rect,
-                            5.0,
-                            Stroke::new(1.0_f32, if held_now { t::SMP_GOLD } else { t::SMP_LINE }),
-                            egui::StrokeKind::Inside,
-                        );
-                        p.text(
-                            btn_rect.center(),
-                            Align2::CENTER_CENTER,
-                            format!("▶ {}", super::roll::note_name(z.root)),
-                            t::mono(12.0),
-                            if held_now { t::edge() } else { t::SMP_GOLD },
-                        );
-                        kit::tip(btn_resp, tr.smp_audition_tip);
-                    });
-                });
             });
     }
 
