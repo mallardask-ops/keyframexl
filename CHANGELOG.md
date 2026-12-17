@@ -28,6 +28,14 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   CPU cores. Channels and inserts that only meet at Master render side by
   side. Songs that send everything to one shared bus, or that use an FL
   native generator, still render on one core.
+- **Sampler editor**: a new strip at the top shapes the whole instrument at
+  once: Volume, Velocity, Attack, Release, Tone and Transpose. Each zone keeps
+  its own difference from the others. A small curve beside the knobs shows how
+  loudness follows velocity, and says when a preset ignores velocity or plays
+  hard notes quieter.
+- **Sampler header**: reads plainly, for example "43 zones · C1–C7 · 3 velocity
+  layers". The Zone / All switch now sits next to the tabs it affects and
+  spells out the zone's keys and velocity range.
 - **Deck toggle icons**: Metronome, Count-in and Wait for input now use the
   same Phosphor icon set as the typing-keyboard and Multilink keys, so the
   five transport toggles read as one bank.

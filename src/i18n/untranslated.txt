@@ -144,7 +144,6 @@ roll/header.rs: Ctrl+U
 roll/header.rs: Ctrl+V
 roll/header.rs: Ctrl+X
 roll/header.rs: Del
-sampler.rs: {} {} · {:02} {} · {} · {:.1} kHz · {}
 sampler.rs: {:.2} kHz
 sampler.rs: -inf dB
 sampler.rs: LFO {}
