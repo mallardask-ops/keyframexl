@@ -62,6 +62,9 @@ const GUARD: usize = 256;
 const HEADER_LEN: usize = 36;
 const CHUNK_HEADER: usize = 12;
 const MAX_SAMPLE_RATE: u32 = 768_000;
+/// Below this velocity tracking the softest note is under half a dB quieter than
+/// a hard one: the import report says velocity leaves loudness alone.
+const FLAT_VELOCITY_TRACKING: f64 = 0.05;
 
 pub fn is_dwp_magic(bytes: &[u8]) -> bool {
     bytes.starts_with(b"DwPr")
@@ -140,6 +143,15 @@ where
     }
     if !notes.is_empty() {
         report.push_str(&format!(" Approximated or skipped: {}.", notes.join("; ")));
+    }
+    if zones
+        .iter()
+        .all(|z| z.velocity_tracking < FLAT_VELOCITY_TRACKING)
+    {
+        report.push_str(
+            " Velocity does not change loudness: the program's Velocity \u{2192} Amp \
+             is off, negative or below 5 %.",
+        );
     }
     let preset = SamplePreset {
         name: program.name,
@@ -666,10 +678,13 @@ where
         _ => Adsr::default(),
     };
 
-    // Matrix. Velocity to Gain is our velocity tracking when it adds
-    // loudness; SFZ-converted files keep the default full tracking.
-    let mut velocity_tracking = 1.0f64;
-    let mut velocity_set = false;
+    // Matrix. Velocity to Gain is our velocity tracking; SFZ-converted files
+    // (no such slot) keep the default full tracking. DirectWave's Amp can
+    // only be turned down: a positive amount lowers soft notes, a negative
+    // one would lift them above full level and so does nothing. Such a slot
+    // means "loudness ignores velocity", never quieter hard notes. Several
+    // such slots add up.
+    let mut velocity_to_gain: Option<f64> = None;
     for b in raw.matrix.iter().filter(|b| b.len() >= 8) {
         let (source_id, target_id) = (rd_u16(b, 0), rd_u16(b, 2));
         if source_id == 0 || target_id == 0 {
@@ -689,18 +704,15 @@ where
             );
             continue;
         };
-        if source == ModSource::Velocity && target == ModTarget::Gain && !velocity_set {
-            velocity_set = true;
-            if strength > 0.0 {
-                velocity_tracking = strength.min(1.0);
-                continue;
-            }
-            velocity_tracking = 0.0;
+        if source == ModSource::Velocity && target == ModTarget::Gain {
+            *velocity_to_gain.get_or_insert(0.0) += strength;
+            continue;
         }
         if !params.route(source, target, (strength * scale).clamp(-1.0, 1.0)) {
             note(notes, "modulation matrix full");
         }
     }
+    let velocity_tracking = velocity_to_gain.map_or(1.0, |s| s.clamp(0.0, 1.0));
 
     // Time stretch, beat sync and tick slice. Everything is clamped into
     // `Stretch::valid` ranges (the preset is validated again on return), so
@@ -1270,30 +1282,43 @@ mod tests {
     }
 
     #[test]
-    fn velocity_to_gain_sets_tracking_or_routes_when_inverted() {
+    fn velocity_to_gain_sets_tracking_and_never_inverts() {
         let tracked = pcm_zone(64, 1, 2, &[matrix_slot(2, 2, 0.75)]);
+        // -100 %: DirectWave cannot lift soft notes above full level, so hard
+        // notes must not come out quieter (they used to be silent).
         let inverted = pcm_zone(64, 1, 2, &[matrix_slot(2, 2, 0.0)]);
         let flat = pcm_zone(64, 1, 2, &[matrix_slot(2, 2, 0.5)]);
-        let p = parse(&build(0x26, 1.0, &[tracked, inverted, flat])).unwrap();
+        let summed = pcm_zone(
+            64,
+            1,
+            2,
+            &[matrix_slot(2, 2, 0.75), matrix_slot(2, 2, 0.75)],
+        );
+        let p = parse(&build(0x26, 1.0, &[tracked, inverted, flat, summed])).unwrap();
+        let no_routes = |z: &Zone| z.params.matrix.iter().all(|m| m.source == ModSource::None);
         assert!((p.zones[0].velocity_tracking - 0.125).abs() < 1e-9);
-        assert!(
-            p.zones[0]
-                .params
-                .matrix
-                .iter()
-                .all(|m| m.source == ModSource::None)
-        );
-        let z = &p.zones[1];
-        assert_eq!(z.velocity_tracking, 0.0);
-        assert_eq!(
-            (
-                z.params.matrix[0].source,
-                z.params.matrix[0].target,
-                z.params.matrix[0].amount
-            ),
-            (ModSource::Velocity, ModTarget::Gain, -1.0)
-        );
+        assert!(no_routes(&p.zones[0]));
+        assert_eq!(p.zones[1].velocity_tracking, 0.0);
+        assert!(no_routes(&p.zones[1]), "{:?}", p.zones[1].params.matrix);
         assert_eq!(p.zones[2].velocity_tracking, 1.0);
+        assert!((p.zones[3].velocity_tracking - 0.25).abs() < 1e-9);
+        assert!(no_routes(&p.zones[3]));
+        assert!(!p.report.contains("Velocity does not change loudness"));
+    }
+
+    #[test]
+    fn a_program_whose_velocity_leaves_loudness_alone_says_so() {
+        // Some piano packs store -100 %, some guitar packs +12.6 % (0.2 %
+        // after DirectWave's cubic amount law).
+        let inverted = pcm_zone(64, 1, 2, &[matrix_slot(2, 2, 0.0)]);
+        let faint = pcm_zone(64, 1, 2, &[matrix_slot(2, 2, 0.563)]);
+        let p = parse(&build(0x26, 1.0, &[inverted, faint])).unwrap();
+        assert!(p.zones.iter().all(|z| z.velocity_tracking < 0.01));
+        assert!(
+            p.report.contains("Velocity does not change loudness"),
+            "{}",
+            p.report
+        );
     }
 
     #[test]

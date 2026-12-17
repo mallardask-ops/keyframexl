@@ -56,6 +56,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   include a true 2× HiDPI set alongside the 1× dark and light shots.
 
 ### Fixed
+- **DirectWave velocity**: `.dwp` presets whose Velocity → Amp slot is
+  negative (many piano packs) no longer play hard notes quieter or silent;
+  their loudness now ignores velocity, as in DirectWave, and the sampler's
+  import note says when a preset's velocity leaves loudness alone.
 - Effects on pause: mixer and synth effect tails (reverb, delay, chorus, etc.)
   now ring out naturally when playing live MIDI while paused or after pausing
   playback, instead of cutting off and replaying stale tails when Play is
