@@ -163,6 +163,25 @@ impl Engine {
         self.process_inner(song, None, pattern, song_mode, start, out, looping)
     }
 
+    /// Offline: [`Self::process`] with `input` (interleaved, as long as
+    /// `out`) added to Master before its chain runs. A multi-core export
+    /// renders the other tracks elsewhere and runs Master here once.
+    pub fn process_master_input(
+        &mut self,
+        song: &Song,
+        pattern: u64,
+        song_mode: bool,
+        start: u64,
+        input: &[f32],
+        out: &mut [f32],
+    ) -> u64 {
+        self.master_input.clear();
+        self.master_input.extend_from_slice(input);
+        let pos = self.process_inner(song, None, pattern, song_mode, start, out, false);
+        self.master_input.clear();
+        pos
+    }
+
     /// Like [`Self::process`], using a [`crate::hit_index::HitIndex`] built off
     /// the audio thread so snapshot swaps never allocate, sort, or free on RT.
     #[allow(clippy::too_many_arguments)]
@@ -294,6 +313,14 @@ impl Engine {
         self.run_synth_fx(song, frames);
         self.run_sampler_fx(song, frames);
         self.run_plugins(song, frames, block_clock);
+        if !self.master_input.is_empty() {
+            for (d, s) in self.buses[0][..frames * 2]
+                .iter_mut()
+                .zip(&self.master_input)
+            {
+                *d += *s;
+            }
+        }
         self.mix(song, frames, out);
         self.update_fx_tail(song, frames, had_sources, out);
         if self.clip_output {
