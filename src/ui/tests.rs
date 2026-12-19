@@ -25,6 +25,22 @@ fn run_with(
     events: Vec<Event>,
     modifiers: Modifiers,
 ) {
+    let _ = run_full_with(ctx, app, view, events, modifiers, true);
+}
+
+fn run_focused(ctx: &egui::Context, app: &mut App, view: View, events: Vec<Event>, focused: bool) {
+    run_full_with(ctx, app, view, events, Modifiers::default(), focused);
+}
+
+/// One headless frame; returns the full output (clipboard text included).
+fn run_full_with(
+    ctx: &egui::Context,
+    app: &mut App,
+    view: View,
+    events: Vec<Event>,
+    modifiers: Modifiers,
+    focused: bool,
+) -> egui::FullOutput {
     let mut tab = match view {
         View::Playlist => Tab::Playlist,
         View::Rack => Tab::Rack,
@@ -32,13 +48,14 @@ fn run_with(
     };
     let input = egui::RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1366.0, 768.0))),
+        focused,
         modifiers,
         events,
         ..Default::default()
     };
-    let _ = ctx.run(input, |ctx| {
+    ctx.run(input, |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| app.tab_ui(ui, &mut tab));
-    });
+    })
 }
 
 fn button(pos: Pos2, primary: bool, pressed: bool) -> Event {
@@ -2677,4 +2694,226 @@ fn moving_an_effect_slot_takes_its_automation_and_window_along() {
     app.undo();
     let kinds: Vec<FxKind> = app.song.mixer[1].fx.iter().map(|s| s.kind).collect();
     assert_eq!(kinds, vec![FxKind::Delay, FxKind::Reverb, FxKind::Chorus]);
+}
+
+fn key_event(key: egui::Key, modifiers: Modifiers) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+fn command() -> Modifiers {
+    Modifiers {
+        ctrl: true,
+        command: true,
+        ..Default::default()
+    }
+}
+
+fn copied_text(out: &egui::FullOutput) -> Option<&str> {
+    out.platform_output
+        .commands
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(s) => Some(s.as_str()),
+            _ => None,
+        })
+}
+
+#[test]
+fn ctrl_c_copies_notes_and_writes_the_os_clipboard_marker() {
+    let (ctx, mut app) = setup();
+    app.roll_inst = 4;
+    app.focus = Some(Tab::Roll { instrument: 4 });
+    let id = app
+        .song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, STEP, 60, 100));
+    app.roll_sel = vec![id];
+    run(&ctx, &mut app, View::Roll, vec![]);
+    // The clipboard event alone.
+    let out = run_full_with(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::Copy],
+        Modifiers::default(),
+        true,
+    );
+    assert_eq!(app.note_clip.len(), 1);
+    assert_eq!(
+        copied_text(&out),
+        Some(super::roll::NOTE_CLIP_MARKER),
+        "the marker keeps the next Ctrl+V from being swallowed"
+    );
+    assert!(!app.pending_clip_sync, "flushed in the same frame");
+    // A bare Ctrl+C key, with no clipboard event, marks it too.
+    app.note_clip.clear();
+    app.clip_sync_sig = 0;
+    let cmd = command();
+    let out = run_full_with(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![key_event(egui::Key::C, cmd)],
+        cmd,
+        true,
+    );
+    assert_eq!(app.note_clip.len(), 1);
+    assert_eq!(copied_text(&out), Some(super::roll::NOTE_CLIP_MARKER));
+}
+
+#[test]
+fn clipboard_event_and_key_in_one_frame_fire_once() {
+    let (ctx, mut app) = setup();
+    app.roll_inst = 4;
+    app.focus = Some(Tab::Roll { instrument: 4 });
+    let id = app
+        .song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, STEP, 60, 100));
+    app.roll_sel = vec![id];
+    run(&ctx, &mut app, View::Roll, vec![]);
+    let cmd = command();
+    run_full_with(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::Copy, key_event(egui::Key::C, cmd)],
+        cmd,
+        true,
+    );
+    assert_eq!(app.note_clip.len(), 1);
+    // Paste event and Ctrl+V in one frame paste exactly one set of notes.
+    let before = app.song.patterns[0].notes.len();
+    run_full_with(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![
+            Event::Paste(super::roll::NOTE_CLIP_MARKER.into()),
+            key_event(egui::Key::V, cmd),
+        ],
+        cmd,
+        true,
+    );
+    assert_eq!(app.song.patterns[0].notes.len(), before + 1);
+    // Cut event and Ctrl+X in one frame cut the pasted note once.
+    let pasted = app.roll_sel[0];
+    let out = run_full_with(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::Cut, key_event(egui::Key::X, cmd)],
+        cmd,
+        true,
+    );
+    assert!(app.song.patterns[0].notes.iter().all(|n| n.id != pasted));
+    assert_eq!(app.note_clip.len(), 1);
+    assert_eq!(copied_text(&out), Some(super::roll::NOTE_CLIP_MARKER));
+}
+
+#[test]
+fn roll_keys_run_without_a_dock_focus() {
+    let (ctx, mut app) = setup();
+    app.roll_inst = 4;
+    let id = app
+        .song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, STEP, 60, 100));
+    app.roll_sel = vec![id];
+    // Another tab holds the dock focus: the roll's keys stay silent.
+    app.focus = Some(Tab::Rack);
+    run(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![key_event(egui::Key::Delete, Modifiers::default())],
+    );
+    assert_eq!(app.song.patterns[0].notes.len(), 1);
+    // No dock focus at all: the clicked roll owns its keys.
+    app.focus = None;
+    run(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![key_event(egui::Key::Delete, Modifiers::default())],
+    );
+    assert!(app.song.patterns[0].notes.is_empty());
+    assert!(app.roll_sel.is_empty());
+}
+
+#[test]
+fn pressing_inside_a_roll_takes_the_keyboard_focus() {
+    let (ctx, mut app) = setup();
+    run(&ctx, &mut app, View::Roll, vec![]);
+    let g = app.probe.roll.unwrap();
+    app.focus = None;
+    click(&ctx, &mut app, View::Roll, g.point(0.5, 50));
+    assert_eq!(app.focus, Some(Tab::Roll { instrument: 4 }));
+}
+
+#[test]
+fn losing_window_focus_clears_a_marquee_but_keeps_the_selection() {
+    let (ctx, mut app) = setup();
+    app.tool = Tool::Select;
+    run(&ctx, &mut app, View::Roll, vec![]);
+    let g = app.probe.roll.unwrap();
+    for (step, pitch) in [(0, 50), (2, 52)] {
+        app.song.add_note(
+            1,
+            keyframexl::sequence::Note::new(4, step * STEP, STEP, pitch, 100),
+        );
+    }
+    app.roll_sel.clear();
+    let (a, b) = (g.point(0.2, 54), g.point(3.8, 48));
+    run(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::PointerMoved(a), button(a, true, true)],
+    );
+    run(&ctx, &mut app, View::Roll, vec![Event::PointerMoved(b)]);
+    assert!(app.roll_gesture.is_some(), "the box is being dragged");
+    let picked = app.roll_sel.clone();
+    assert_eq!(picked.len(), 2, "the box already picked both notes");
+    run_focused(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::PointerMoved(b)],
+        false,
+    );
+    assert!(app.roll_gesture.is_none(), "no phantom box left behind");
+    assert_eq!(app.roll_sel, picked);
+    run(&ctx, &mut app, View::Roll, vec![button(b, true, false)]);
+}
+
+#[test]
+fn escape_cancels_a_marquee() {
+    let (ctx, mut app) = setup();
+    app.tool = Tool::Select;
+    run(&ctx, &mut app, View::Roll, vec![]);
+    let g = app.probe.roll.unwrap();
+    app.song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, STEP, 50, 100));
+    let (a, b) = (g.point(0.2, 54), g.point(3.8, 48));
+    run(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![Event::PointerMoved(a), button(a, true, true)],
+    );
+    run(&ctx, &mut app, View::Roll, vec![Event::PointerMoved(b)]);
+    assert!(app.roll_gesture.is_some());
+    run(
+        &ctx,
+        &mut app,
+        View::Roll,
+        vec![key_event(egui::Key::Escape, Modifiers::default())],
+    );
+    assert!(app.roll_gesture.is_none());
+    run(&ctx, &mut app, View::Roll, vec![button(b, true, false)]);
 }

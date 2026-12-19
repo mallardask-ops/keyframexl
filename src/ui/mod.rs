@@ -209,6 +209,11 @@ pub struct App {
     pub(crate) lane_target: roll::LaneTarget,
     /// Copied notes (Ctrl+C), positions as copied.
     pub(crate) note_clip: Vec<keyframexl::sequence::Note>,
+    /// Writing the OS clipboard marker for `note_clip` is pending (egui-winit
+    /// swallows Ctrl+V while the OS clipboard holds no text).
+    pending_clip_sync: bool,
+    /// Signature of the `note_clip` last written to the OS clipboard.
+    clip_sync_sig: u64,
     /// Other channels' notes as outlines in the piano roll.
     pub(crate) ghosts: bool,
     /// A right-drag erase already took its undo step.
@@ -431,6 +436,7 @@ impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         let frame_start = std::time::Instant::now();
         crate::i18n::set_ctx_lang(ctx, self.settings.general.language);
+        self.flush_clip_sync(ctx);
         self.poll_stretch(ctx);
         // The theme switches before anything draws (the style is read per frame).
         let want = t::resolve(self.settings.general.theme);

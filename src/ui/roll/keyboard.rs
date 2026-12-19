@@ -13,11 +13,23 @@ impl App {
         let grid = self.snap.grid().max(1);
         let (m, events) = ui.input(|i| (i.modifiers, i.events.clone()));
         let pressed = |k: egui::Key| ui.input(|i| i.key_pressed(k));
+        // One frame can carry both the clipboard event and the key itself
+        // (Ctrl+C/V); each action fires at most once either way.
+        let (mut copied, mut cut_done, mut pasted) = (false, false, false);
         for e in &events {
             match e {
-                egui::Event::Copy => self.copy_notes(false),
-                egui::Event::Cut => self.copy_notes(true),
-                egui::Event::Paste(_) => self.paste_notes(),
+                egui::Event::Copy if !copied => {
+                    copied = true;
+                    self.copy_notes(false);
+                }
+                egui::Event::Cut if !cut_done => {
+                    cut_done = true;
+                    self.copy_notes(true);
+                }
+                egui::Event::Paste(_) if !pasted => {
+                    pasted = true;
+                    self.paste_notes();
+                }
                 _ => {}
             }
         }
@@ -43,13 +55,13 @@ impl App {
             if pressed(egui::Key::G) {
                 self.glue_notes();
             }
-            if pressed(egui::Key::C) {
+            if pressed(egui::Key::C) && !copied {
                 self.copy_notes(false);
             }
-            if pressed(egui::Key::X) {
+            if pressed(egui::Key::X) && !cut_done {
                 self.copy_notes(true);
             }
-            if pressed(egui::Key::V) {
+            if pressed(egui::Key::V) && !pasted {
                 self.paste_notes();
             }
         }
@@ -98,5 +110,6 @@ impl App {
                 }
             }
         }
+        self.flush_clip_sync(ui.ctx());
     }
 }
