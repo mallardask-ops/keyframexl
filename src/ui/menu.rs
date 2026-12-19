@@ -379,7 +379,7 @@ impl App {
         }
         ui.separator();
         // Piano roll notes (the selection of the last focused roll).
-        let sel = !self.roll_sel.is_empty();
+        let sel = self.has_roll_selection();
         if item(
             ui,
             tr.edit_cut_notes,
@@ -404,7 +404,7 @@ impl App {
             ui,
             tr.edit_paste_notes,
             "Ctrl+V",
-            !self.note_clip.is_empty(),
+            self.has_note_or_slide_clip(),
             tr.edit_copy_notes_first,
         ) {
             self.roll_inst = self.instrument;

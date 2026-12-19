@@ -183,6 +183,9 @@ pub struct App {
     pub(crate) roll_view: std::collections::HashMap<u64, roll::RollView>,
     /// Selected notes (ids) of the roll being edited.
     pub(crate) roll_sel: Vec<u64>,
+    /// Selected slides (indices into the current pattern's `slides`, for
+    /// `roll_inst`) of the roll being edited.
+    pub(crate) roll_slide_sel: Vec<usize>,
     /// Cached sorted range index for piano roll culling and hit-testing.
     pub(crate) roll_index: roll_cull::RollIndex,
     riff: Option<riff_machine::Session>,
@@ -209,6 +212,8 @@ pub struct App {
     pub(crate) lane_target: roll::LaneTarget,
     /// Copied notes (Ctrl+C), positions as copied.
     pub(crate) note_clip: Vec<keyframexl::sequence::Note>,
+    /// Copied slides (Ctrl+C), travelling with `note_clip`.
+    pub(crate) slide_clip: Vec<keyframexl::sequence::Glide>,
     /// Writing the OS clipboard marker for `note_clip` is pending (egui-winit
     /// swallows Ctrl+V while the OS clipboard holds no text).
     pending_clip_sync: bool,
@@ -406,6 +411,23 @@ pub(crate) struct Probe {
     pub bpm: Option<Rect>,
 }
 
+impl App {
+    /// Clear the piano roll selection (notes and slides together: slide
+    /// indices belong to the current pattern and channel).
+    pub(crate) fn clear_roll_sel(&mut self) {
+        self.roll_sel.clear();
+        self.roll_slide_sel.clear();
+    }
+
+    pub(crate) fn has_note_or_slide_clip(&self) -> bool {
+        !self.note_clip.is_empty() || !self.slide_clip.is_empty()
+    }
+
+    pub(crate) fn has_roll_selection(&self) -> bool {
+        !self.roll_sel.is_empty() || !self.roll_slide_sel.is_empty()
+    }
+}
+
 impl eframe::App for App {
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         kit::relative_value_input(ctx, raw);
@@ -474,7 +496,7 @@ impl eframe::App for App {
                     self.rack_sel = vec![*instrument];
                     if self.roll_inst != *instrument {
                         self.roll_inst = *instrument;
-                        self.roll_sel.clear();
+                        self.clear_roll_sel();
                     }
                 }
             }

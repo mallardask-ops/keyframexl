@@ -133,6 +133,11 @@ impl App {
                     } else {
                         Vec::new()
                     },
+                    base_slides: if shift {
+                        self.roll_slide_sel.clone()
+                    } else {
+                        Vec::new()
+                    },
                 })
             } else if let Some((index, mode)) = slide {
                 self.checkpoint();
@@ -160,6 +165,7 @@ impl App {
                 let mode = Self::edge_mode(g, &n, q.x);
                 if !self.roll_sel.contains(&n.id) {
                     self.roll_sel = vec![n.id];
+                    self.roll_slide_sel.clear();
                 }
                 let mut orig = self.selected_notes();
                 self.checkpoint();
@@ -212,6 +218,7 @@ impl App {
                 let id = self.song.add_note(pid, note);
                 self.fit_pattern();
                 self.roll_sel = vec![id];
+                self.roll_slide_sel.clear();
                 self.hold_note(me, pitch, self.velocity);
                 if self.tool == Tool::Paint {
                     Some(Gesture::Paint {
@@ -483,6 +490,7 @@ impl App {
                 from_pitch,
                 add,
                 base,
+                base_slides,
             } if down => {
                 let cur_tick = g.tick_f(q.x);
                 let cur_pitch = g.pitch_f32(q.y);
@@ -491,10 +499,21 @@ impl App {
                 let hits = self
                     .roll_index
                     .marquee_hits(&self.pattern().notes, me, t0, t1, p0, p1);
+                let slide_hits = self.marquee_slide_hits(t0, t1, p0, p1);
                 self.roll_sel = if *add { base.clone() } else { Vec::new() };
                 for id in hits {
                     if !self.roll_sel.contains(&id) {
                         self.roll_sel.push(id);
+                    }
+                }
+                self.roll_slide_sel = if *add {
+                    base_slides.clone()
+                } else {
+                    Vec::new()
+                };
+                for i in slide_hits {
+                    if !self.roll_slide_sel.contains(&i) {
+                        self.roll_slide_sel.push(i);
                     }
                 }
             }
@@ -506,6 +525,14 @@ impl App {
                     if let Some(i) = self.slide_at(at, pitch) {
                         self.erase_once();
                         self.pattern_mut().slides.remove(i);
+                        for sel in &mut self.roll_slide_sel {
+                            if *sel == i {
+                                *sel = usize::MAX;
+                            } else if *sel > i {
+                                *sel -= 1;
+                            }
+                        }
+                        self.roll_slide_sel.retain(|x| *x != usize::MAX);
                     }
                 } else if let Some(n) = self.note_at(g, q) {
                     self.erase_once();
@@ -639,6 +666,7 @@ impl App {
                 from_pitch,
                 add,
                 base,
+                base_slides,
             } => {
                 if let Some(q) = pointer {
                     let cur_tick = g.tick_f(q.x);
@@ -652,8 +680,10 @@ impl App {
                             } else {
                                 self.roll_sel.push(n.id);
                             }
+                            self.roll_slide_sel = base_slides;
                         } else {
                             self.roll_sel = vec![n.id];
+                            self.roll_slide_sel.clear();
                         }
                     } else {
                         let (t0, t1) = (from_tick.min(cur_tick), from_tick.max(cur_tick));
@@ -661,16 +691,24 @@ impl App {
                         let hits =
                             self.roll_index
                                 .marquee_hits(&self.pattern().notes, me, t0, t1, p0, p1);
+                        let slide_hits = self.marquee_slide_hits(t0, t1, p0, p1);
                         self.roll_sel = if add { base } else { Vec::new() };
                         for id in hits {
                             if !self.roll_sel.contains(&id) {
                                 self.roll_sel.push(id);
                             }
                         }
+                        self.roll_slide_sel = if add { base_slides } else { Vec::new() };
+                        for i in slide_hits {
+                            if !self.roll_slide_sel.contains(&i) {
+                                self.roll_slide_sel.push(i);
+                            }
+                        }
                     }
                 }
                 let tr = self.tr();
-                let msg = tr.roll_notes_selected.fmt(tr.lang, self.roll_sel.len());
+                let count = self.roll_sel.len() + self.roll_slide_sel.len();
+                let msg = tr.roll_notes_selected.fmt(tr.lang, count);
                 self.say(Tone::Quiet, msg);
             }
             Gesture::Erase => {
@@ -781,6 +819,28 @@ impl App {
                 self.say(Tone::Quiet, msg);
             }
         }
+    }
+
+    /// Indices of this roll's slides intersecting a marquee box
+    /// `[t0, t1] x [p0, p1]` (the same pitch convention as `marquee_hits`).
+    pub(super) fn marquee_slide_hits(&self, t0: Tick, t1: Tick, p0: f32, p1: f32) -> Vec<usize> {
+        let me = self.roll_inst;
+        self.pattern()
+            .slides
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                if s.instrument != me || s.start + s.length <= t0 || s.start > t1 {
+                    return false;
+                }
+                if p1 > p0 {
+                    (s.target as f32 + 1.0) > p0 && (s.target as f32) < p1
+                } else {
+                    (s.target as f32 + 1.0) >= p0 && (s.target as f32) <= p1
+                }
+            })
+            .map(|(i, _)| i)
+            .collect()
     }
 
     /// Zoom tool: a drawn span fills the view; a click zooms by `factor` there.

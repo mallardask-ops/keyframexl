@@ -38,7 +38,7 @@ impl App {
                 self.select_all_notes();
             }
             if pressed(egui::Key::D) {
-                self.roll_sel.clear();
+                self.clear_roll_sel();
             }
             if pressed(egui::Key::B) {
                 self.duplicate_notes();

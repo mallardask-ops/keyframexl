@@ -124,7 +124,8 @@ impl App {
         let tab = Tab::Roll {
             instrument: self.roll_inst,
         };
-        let has_sel = !self.roll_sel.is_empty();
+        let has_sel = self.has_roll_selection();
+        let has_clip = self.has_note_or_slide_clip();
         let mut action: Option<RollAction> = None;
         App::panel_header(ui, sub, |ui, slot| {
             if slot == Slot::Menu {
@@ -149,7 +150,10 @@ impl App {
                         ),
                         (RollAction::Delete, tr.pl_delete, "Del", true),
                     ] {
-                        let enabled = !needs || has_sel;
+                        let enabled = match act {
+                            RollAction::Paste => has_clip,
+                            _ => !needs || has_sel,
+                        };
                         if ui
                             .add_enabled(enabled, egui::Button::new(label).shortcut_text(key))
                             .clicked()
@@ -465,7 +469,7 @@ impl App {
         });
         match action {
             Some(RollAction::SelectAll) => self.select_all_notes(),
-            Some(RollAction::Deselect) => self.roll_sel.clear(),
+            Some(RollAction::Deselect) => self.clear_roll_sel(),
             Some(RollAction::Copy) => self.copy_notes(false),
             Some(RollAction::Cut) => self.copy_notes(true),
             Some(RollAction::Paste) => self.paste_notes(),

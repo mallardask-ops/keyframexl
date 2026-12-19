@@ -334,21 +334,36 @@ impl App {
                 );
             }
         }
-        for s in pat
+        for (idx, s) in pat
             .slides
             .iter()
-            .filter(|s| range.contains(&s.target) && on_screen(s.start, s.length))
+            .enumerate()
+            .filter(|(_, s)| range.contains(&s.target) && on_screen(s.start, s.length))
         {
             let own = s.instrument == me;
             if !own && !self.ghosts {
                 continue;
             }
+            let selected_slide = own && self.roll_slide_sel.contains(&idx);
             let r = g.note_rect(s.start, s.length, s.target);
             let col = if own { t::wait() } else { t::strong() };
             if own {
-                p.rect_filled(r, 3.0, t::wait_soft());
+                let fill = if selected_slide {
+                    kit::mix(t::wait(), t::text(), 0.35)
+                } else {
+                    t::wait_soft()
+                };
+                p.rect_filled(r, 3.0, fill);
             }
             p.rect_stroke(r, 3.0, Stroke::new(1.5_f32, col), egui::StrokeKind::Inside);
+            if selected_slide {
+                p.rect_stroke(
+                    r,
+                    3.0,
+                    Stroke::new(2.0_f32, t::text()),
+                    egui::StrokeKind::Inside,
+                );
+            }
             if let Some(src) =
                 self.roll_index
                     .slide_source(&pat.notes, s.instrument, s.group, s.start)
@@ -575,6 +590,7 @@ impl App {
                         && let Some(&following) = order.get(i + 1)
                     {
                         self.roll_sel = vec![following];
+                        self.roll_slide_sel.clear();
                         self.start_lyric_edit(following);
                     }
                 }

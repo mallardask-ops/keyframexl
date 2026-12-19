@@ -108,6 +108,12 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   Патерн/Плейліст/Піано-рол/Доріжка/Пресет terms, typographic apostrophes) and
   fixed labels that clipped in tight controls — the Welcome screen's *Settings*
   button, the F1 shortcuts list, and the Export dialog footer on short screens.
+- Piano Roll slides: slides (pitch glides, `Pattern::slides`) are now selected
+  by the marquee box and *Select all*, highlighted, and taken along by
+  `Ctrl+C`/`Ctrl+X`/`Ctrl+V`, duplicate (`Ctrl+B`), delete and nudge — in the
+  Piano Roll and in the Channel Rack's right-click *Copy/Cut/Paste/Duplicate/
+  Clear* for a channel, so a phrase keeps its glides when it moves between
+  channels and patterns.
 
 ## 0.2.1 — 2026-11-24
 

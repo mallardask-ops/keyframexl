@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::ui::{App, Tone};
-use keyframexl::sequence::{Note, Tick};
+use keyframexl::sequence::{Glide, Note, Tick};
 
 impl App {
     // ---------------------------------------------------------------- note commands
@@ -108,33 +108,98 @@ impl App {
             .filter(|n| n.instrument == me)
             .map(|n| n.id)
             .collect();
+        self.roll_slide_sel = self
+            .pattern()
+            .slides
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.instrument == me)
+            .map(|(i, _)| i)
+            .collect();
+    }
+
+    /// Valid selected slides of this roll's channel: `(index, slide)`,
+    /// deduped and in index order.
+    pub(crate) fn selected_slides(&self) -> Vec<(usize, Glide)> {
+        let me = self.roll_inst;
+        let mut idxs = self.roll_slide_sel.clone();
+        idxs.sort_unstable();
+        idxs.dedup();
+        idxs.into_iter()
+            .filter_map(|i| self.pattern().slides.get(i).map(|s| (i, *s)))
+            .filter(|(_, s)| s.instrument == me)
+            .collect()
+    }
+
+    /// This channel's slides starting inside `[a, b)`: the slides a phrase of
+    /// selected notes carries along even when only the notes were clicked.
+    fn slides_in_span(&self, a: Tick, b: Tick) -> Vec<(usize, Glide)> {
+        let me = self.roll_inst;
+        self.pattern()
+            .slides
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.instrument == me && s.start >= a && s.start < b)
+            .map(|(i, s)| (i, *s))
+            .collect()
+    }
+
+    /// The slides an operation on the selection includes: the selected ones,
+    /// or (when only notes are selected) the ones starting inside the notes'
+    /// span, so a clicked phrase keeps its glide markers.
+    fn operation_slides(&self, notes: &[Note]) -> Vec<(usize, Glide)> {
+        let sel = self.selected_slides();
+        if !sel.is_empty() || notes.is_empty() {
+            return sel;
+        }
+        let a = notes.iter().map(|n| n.start).min().unwrap_or(0);
+        let b = notes.iter().map(|n| n.end()).max().unwrap_or(0);
+        self.slides_in_span(a, b)
     }
 
     pub(crate) fn delete_selected_notes(&mut self) {
-        if self.roll_sel.is_empty() {
+        let slides = self.selected_slides();
+        if self.roll_sel.is_empty() && slides.is_empty() {
             return;
         }
         self.checkpoint();
         let sel = std::mem::take(&mut self.roll_sel);
+        let idxs: Vec<usize> = slides.iter().map(|(i, _)| *i).collect();
         self.pattern_mut().notes.retain(|n| !sel.contains(&n.id));
+        for i in idxs.iter().rev() {
+            self.pattern_mut().slides.remove(*i);
+        }
+        self.roll_slide_sel.clear();
         self.publish();
         let tr = self.tr();
-        let msg = tr.roll_notes_deleted.fmt(tr.lang, sel.len());
+        let msg = tr.roll_notes_deleted.fmt(tr.lang, sel.len() + idxs.len());
         self.say(Tone::Quiet, msg);
     }
 
     pub(crate) fn copy_notes(&mut self, cut: bool) {
         let notes = self.selected_notes();
-        if notes.is_empty() {
+        let slides = self.operation_slides(&notes);
+        if notes.is_empty() && slides.is_empty() {
             return;
         }
+        let count = notes.len() + slides.len();
         self.note_clip = notes.clone();
+        self.slide_clip = slides.iter().map(|(_, s)| *s).collect();
         self.pending_clip_sync = true;
+        let tr = self.tr();
         if cut {
-            self.delete_selected_notes();
+            self.checkpoint();
+            let ids: Vec<u64> = notes.iter().map(|n| n.id).collect();
+            self.pattern_mut().notes.retain(|n| !ids.contains(&n.id));
+            for (i, _) in slides.iter().rev() {
+                self.pattern_mut().slides.remove(*i);
+            }
+            self.clear_roll_sel();
+            self.publish();
+            let msg = tr.roll_notes_deleted.fmt(tr.lang, count);
+            self.say(Tone::Quiet, msg);
         } else {
-            let tr = self.tr();
-            let msg = tr.roll_notes_copied.fmt(tr.lang, notes.len());
+            let msg = tr.roll_notes_copied.fmt(tr.lang, count);
             self.say(Tone::Quiet, msg);
         }
     }
@@ -144,12 +209,12 @@ impl App {
     /// swallows Ctrl+V before egui can see it. The rack's copy path
     /// reaches this too, through the signature check in `App::update`.
     pub(crate) fn flush_clip_sync(&mut self, ctx: &eframe::egui::Context) {
-        if self.note_clip.is_empty() {
+        if !self.has_note_or_slide_clip() {
             self.clip_sync_sig = 0;
             self.pending_clip_sync = false;
             return;
         }
-        let sig = clip_signature(&self.note_clip);
+        let sig = clip_signature(&self.note_clip, &self.slide_clip);
         if self.pending_clip_sync || sig != self.clip_sync_sig {
             self.clip_sync_sig = sig;
             self.pending_clip_sync = false;
@@ -160,7 +225,7 @@ impl App {
     /// Paste where the notes were copied from, into this roll's channel; the
     /// pasted notes become the selection.
     pub(crate) fn paste_notes(&mut self) {
-        if self.note_clip.is_empty() {
+        if !self.has_note_or_slide_clip() {
             self.say(Tone::Quiet, self.tr().roll_nothing_to_paste);
             return;
         }
@@ -177,21 +242,37 @@ impl App {
                 },
             ));
         }
+        let first_slide = self.pattern().slides.len();
+        let clip = self.slide_clip.clone();
+        self.pattern_mut().slides.extend(clip.iter().map(|s| Glide {
+            instrument: me,
+            ..*s
+        }));
         self.fit_pattern();
         self.roll_sel = ids;
+        self.roll_slide_sel = (first_slide..self.pattern().slides.len()).collect();
         self.publish();
         let tr = self.tr();
-        let msg = tr.roll_notes_pasted.fmt(tr.lang, self.roll_sel.len());
+        let count = self.roll_sel.len() + self.roll_slide_sel.len();
+        let msg = tr.roll_notes_pasted.fmt(tr.lang, count);
         self.say(Tone::Quiet, msg);
     }
 
     /// FL Ctrl+B: copy the selection right after itself.
     pub(crate) fn duplicate_notes(&mut self) {
         let notes = self.selected_notes();
-        let (Some(a), Some(b)) = (
-            notes.iter().map(|n| n.start).min(),
-            notes.iter().map(|n| n.end()).max(),
-        ) else {
+        let slides = self.operation_slides(&notes);
+        let a = notes
+            .iter()
+            .map(|n| n.start)
+            .chain(slides.iter().map(|(_, s)| s.start))
+            .min();
+        let b = notes
+            .iter()
+            .map(|n| n.end())
+            .chain(slides.iter().map(|(_, s)| s.start + s.length))
+            .max();
+        let (Some(a), Some(b)) = (a, b) else {
             return;
         };
         let grid = self.snap.grid().max(1);
@@ -208,28 +289,51 @@ impl App {
                 },
             ));
         }
+        let first_slide = self.pattern().slides.len();
+        self.pattern_mut()
+            .slides
+            .extend(slides.iter().map(|(_, s)| Glide {
+                start: s.start + span,
+                ..*s
+            }));
         self.fit_pattern();
         self.roll_sel = ids;
+        self.roll_slide_sel = (first_slide..self.pattern().slides.len()).collect();
         self.publish();
         let tr = self.tr();
-        let msg = tr.roll_notes_duplicated.fmt_with(
-            tr.lang,
-            self.roll_sel.len(),
-            &[("pos", &bar_pos(a + span))],
-        );
+        let count = self.roll_sel.len() + self.roll_slide_sel.len();
+        let msg = tr
+            .roll_notes_duplicated
+            .fmt_with(tr.lang, count, &[("pos", &bar_pos(a + span))]);
         self.say(Tone::Quiet, msg);
     }
 
     /// Move the selection by ticks and semitones; `dlen` changes lengths.
     pub(crate) fn nudge_notes(&mut self, dt: Tick, dp: i16, dlen: Tick) {
         let notes = self.selected_notes();
-        if notes.is_empty() {
+        let slides = self.selected_slides();
+        if notes.is_empty() && slides.is_empty() {
             return;
         }
-        let lo_start = notes.iter().map(|n| n.start).min().unwrap_or(0);
+        let lo_start = notes
+            .iter()
+            .map(|n| n.start)
+            .chain(slides.iter().map(|(_, s)| s.start))
+            .min()
+            .unwrap_or(0);
         let dt = dt.max(-lo_start);
-        let lo_p = notes.iter().map(|n| n.pitch).min().unwrap_or(0) as i16;
-        let hi_p = notes.iter().map(|n| n.pitch).max().unwrap_or(127) as i16;
+        let lo_p = notes
+            .iter()
+            .map(|n| n.pitch as i16)
+            .chain(slides.iter().map(|(_, s)| s.target as i16))
+            .min()
+            .unwrap_or(0);
+        let hi_p = notes
+            .iter()
+            .map(|n| n.pitch as i16)
+            .chain(slides.iter().map(|(_, s)| s.target as i16))
+            .max()
+            .unwrap_or(127);
         let dp = dp.clamp(-lo_p, 127 - hi_p);
         if dt == 0 && dp == 0 && dlen == 0 {
             return;
@@ -240,6 +344,13 @@ impl App {
                 n.start = o.start + dt;
                 n.pitch = (o.pitch as i16 + dp) as u8;
                 n.length = (o.length + dlen).max(1);
+            }
+        }
+        for (i, o) in &slides {
+            if let Some(s) = self.pattern_mut().slides.get_mut(*i) {
+                s.start = o.start + dt;
+                s.target = (o.target as i16 + dp) as u8;
+                s.length = (o.length + dlen).max(1);
             }
         }
         self.fit_pattern();
@@ -411,15 +522,23 @@ impl App {
 }
 
 /// Cheap fingerprint of a note clipboard: the count and, per note in order,
-/// its id, start, pitch and length. 0 only for an empty clipboard.
-fn clip_signature(notes: &[Note]) -> u64 {
-    if notes.is_empty() {
+/// its id, start, pitch and length, then the same per slide. 0 only for an
+/// empty clipboard.
+fn clip_signature(notes: &[Note], slides: &[Glide]) -> u64 {
+    if notes.is_empty() && slides.is_empty() {
         return 0;
     }
-    let mut sig = notes.len() as u64;
+    let mut sig = notes.len() as u64 + (slides.len() as u64) << 32;
     for n in notes {
         let part =
             n.id ^ ((n.start as u64) << 8) ^ ((n.pitch as u64) << 32) ^ ((n.length as u64) << 40);
+        sig = sig.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(part);
+    }
+    for s in slides {
+        let part = ((s.start as u64) << 8)
+            ^ ((s.target as u64) << 32)
+            ^ ((s.length as u64) << 40)
+            ^ ((s.group as u64) << 56);
         sig = sig.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(part);
     }
     if sig == 0 { 1 } else { sig }
