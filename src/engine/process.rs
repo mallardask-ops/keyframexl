@@ -90,6 +90,84 @@ impl Engine {
         }
     }
 
+    /// Panic (FL: Ctrl+H "hush"): silence everything now, on the audio
+    /// thread. Like [`Self::stop`], but also ends held live plugin notes
+    /// (`u64::MAX`), sends every plugin the MIDI reset controllers
+    /// (sustain off, all sound off, all notes off, pitch centred), and
+    /// forgets every mixer/synth effect tail and latency delay line, so
+    /// the next block is silent. No allocation: every buffer here was
+    /// sized up front and is only cleared.
+    pub fn panic(&mut self) {
+        self.stop();
+        self.hits.clear();
+        self.fx_ringing = false;
+        self.fx_quiet = 0;
+        for pl in &mut self.plugins {
+            while let Some((_, pitch, _)) = pl.notes.pop() {
+                pl.push(crate::plugin::PluginEvent::NoteOff { at: 0, pitch });
+            }
+            for e in crate::plugin::reset_events() {
+                pl.push(e);
+            }
+            pl.level = 0.0;
+            pl.gain_state = None;
+            pl.pdc.clear();
+            for p in &mut pl.pdc_extra {
+                p.clear();
+            }
+        }
+        for slots in &mut self.fx {
+            for st in slots.iter_mut().flatten() {
+                st.reset();
+            }
+        }
+        for st in self.eq.iter_mut().flatten() {
+            st.reset();
+        }
+        for c in &mut self.synth_fx {
+            c.buf.fill(0.0);
+            for st in c.states.iter_mut().flatten() {
+                st.reset();
+            }
+        }
+        for c in &mut self.sampler_fx {
+            c.buf.fill(0.0);
+        }
+        for b in &mut self.bus_pdc {
+            b.clear();
+        }
+        for t in &mut self.track_pdc {
+            t.clear();
+        }
+        for b in &mut self.buses {
+            b.fill(0.0);
+        }
+        for m in &mut self.fx_mix_state {
+            *m = None;
+        }
+        for p in &mut self.fx_mix_plugin {
+            *p = None;
+        }
+        for st in self.fx_param_state.iter_mut().flatten() {
+            st.1.clear();
+        }
+        for g in &mut self.gain_state {
+            *g = None;
+        }
+        for c in &mut self.ctl {
+            c.bend = [0.0; 16];
+            c.pressure = [0.0; 16];
+            c.slide = [0.0; 16];
+            c.any_bend = 0.0;
+            c.any_pressure = 0.0;
+            c.any_slide = 0.0;
+            c.wheel = 0.0;
+        }
+        self.peaks.fill(0.0);
+        self.reduction.fill(0.0);
+        self.plugin_transport.playing = false;
+    }
+
     pub fn active_voices(&self) -> usize {
         self.voices.len()
             + self.phrases.len()

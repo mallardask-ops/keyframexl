@@ -99,6 +99,13 @@ impl Effect for Vocoder {
             frame[1] = out[1] * level * 6.0;
         }
     }
+
+    fn reset(&mut self) {
+        for b in self.carrier.iter_mut().chain(self.modulator.iter_mut()) {
+            b.reset();
+        }
+        self.env = [0.0; BANDS];
+    }
 }
 
 #[cfg(test)]

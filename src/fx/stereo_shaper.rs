@@ -57,6 +57,12 @@ impl Effect for StereoShaper {
             f[1] = y * r2r + l * l2r;
         }
     }
+
+    fn reset(&mut self) {
+        self.ring.fill(0.0);
+        self.at = 0;
+        self.z = 0.0;
+    }
 }
 
 #[cfg(test)]

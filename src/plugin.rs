@@ -172,6 +172,13 @@ impl Pdc {
             self.pos = (self.pos + 1) % len;
         }
     }
+
+    /// Forget delayed audio (panic): the delay length is unchanged and
+    /// nothing allocates.
+    pub fn clear(&mut self) {
+        self.ring.fill(0.0);
+        self.pos = 0;
+    }
 }
 
 /// Most output pairs past the main one a plugin may have (64 channels in all).

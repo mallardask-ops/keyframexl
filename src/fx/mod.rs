@@ -376,6 +376,11 @@ pub trait Effect: Send {
     /// Process interleaved stereo in place; `p` are the slot's parameter values in natural units.
     fn process(&mut self, p: &[f32], buf: &mut [f32], ctx: &Ctx);
 
+    /// Forget everything the effect remembers (panic), without allocating:
+    /// buffers stay sized, only their contents and indices clear, so the
+    /// next block emits no tail. Stateless effects keep the default.
+    fn reset(&mut self) {}
+
     /// The most gain reduction of the last block in dB (≥ 0), for a meter.
     fn reduction(&self) -> f32 {
         0.0
@@ -763,6 +768,12 @@ impl FxState {
     pub fn reduction(&self) -> f32 {
         self.fx.reduction()
     }
+
+    /// Forget the effect's state (panic): no allocation, so the audio thread
+    /// can call it; the next block sounds only its input.
+    pub fn reset(&mut self) {
+        self.fx.reset();
+    }
 }
 
 #[cfg(test)]
@@ -828,6 +839,36 @@ mod tests {
             st.process(&p, chunk, RATE, 120.0);
         }
         buf
+    }
+
+    #[test]
+    fn reset_forgets_the_tail() {
+        for kind in [FxKind::Delay, FxKind::Reverb] {
+            let mut p = kind.defaults();
+            p[4] = 100.0; // wet only
+            p[5] = 0.0;
+            if kind == FxKind::Delay {
+                p[0] = 1.0;
+            }
+            let mut st = FxState::new(kind, RATE);
+            let mut buf = sine(440.0, 0.5, 24_000);
+            for chunk in buf.chunks_mut(512) {
+                st.process(&p, chunk, RATE, 120.0);
+            }
+            let mut tail = vec![0.0f32; 512 * 2];
+            st.process(&p, &mut tail, RATE, 120.0);
+            assert!(
+                tail.iter().any(|x| x.abs() > 1e-4),
+                "{kind:?} rings before reset"
+            );
+            st.reset();
+            let mut tail = vec![0.0f32; 512 * 2];
+            st.process(&p, &mut tail, RATE, 120.0);
+            assert!(
+                tail.iter().all(|x| *x == 0.0),
+                "{kind:?} is silent after reset"
+            );
+        }
     }
 
     #[test]

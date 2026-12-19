@@ -819,9 +819,15 @@ impl App {
         }
     }
 
-    /// Stop every sounding live note (FL: MIDI panic).
+    /// Panic (FL: Ctrl+H "hush"): stop the transport and every sound now —
+    /// engine voices, held plugin notes, effect tails, the browser preview
+    /// and external MIDI notes.
     pub(crate) fn panic(&mut self) {
         let tr = self.tr();
+        self.stop();
+        if let Some(a) = &self.audio {
+            a.panic();
+        }
         if let Some(m) = &self.midi_in {
             m.shared.panic();
         }
@@ -830,7 +836,8 @@ impl App {
         }
         self.midi_keys = [false; 128];
         self.release_note();
-        self.say(Tone::Quiet, tr.set_all_notes_off);
+        self.stop_preview();
+        self.say(Tone::Quiet, tr.status_all_sound_stopped);
     }
 
     fn audio_page(

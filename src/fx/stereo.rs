@@ -50,6 +50,11 @@ impl Effect for Stereo {
             *i = (*i + 1) % n;
         }
     }
+
+    fn reset(&mut self) {
+        self.line.fill([0.0; 2]);
+        self.i = 0;
+    }
 }
 
 #[cfg(test)]

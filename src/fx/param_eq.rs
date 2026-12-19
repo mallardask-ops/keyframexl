@@ -69,6 +69,12 @@ impl Effect for ParamEq {
             }
         }
     }
+
+    fn reset(&mut self) {
+        for b in &mut self.bands {
+            b.reset();
+        }
+    }
 }
 
 #[cfg(test)]

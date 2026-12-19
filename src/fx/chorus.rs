@@ -60,4 +60,10 @@ impl Effect for Chorus {
             f[1] = f[1] * (1.0 - mix * 0.5) + wet[1] * mix;
         }
     }
+
+    fn reset(&mut self) {
+        self.buf.fill([0.0; 2]);
+        self.i = 0;
+        self.phase = 0.0;
+    }
 }

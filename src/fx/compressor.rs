@@ -75,6 +75,11 @@ impl Effect for Compressor {
     fn reduction(&self) -> f32 {
         -20.0 * self.least.max(1e-6).log10()
     }
+
+    fn reset(&mut self) {
+        self.env = 0.0;
+        self.least = 1.0;
+    }
 }
 
 #[cfg(test)]

@@ -535,6 +535,7 @@ mod tests {
                 LiveCmd::Midi { inst, bytes } => {
                     format!("midi {inst} {:02X} {} {}", bytes[0], bytes[1], bytes[2])
                 }
+                LiveCmd::Panic => "panic".into(),
             });
         }
         v

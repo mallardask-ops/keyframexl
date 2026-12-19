@@ -93,6 +93,10 @@ impl Effect for Bloom {
             }
         }
     }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[cfg(test)]

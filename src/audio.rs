@@ -195,6 +195,8 @@ pub enum LiveCmd {
         inst: u64,
         bytes: [u8; 3],
     },
+    /// Panic: silence every voice, plugin note and effect tail now.
+    Panic,
 }
 
 /// Plugin instances in and out of the audio thread.
@@ -833,6 +835,16 @@ impl Audio {
         }
     }
 
+    /// Panic: stop the browser preview here and silence the engine (every
+    /// voice, plugin note and effect tail) on the audio thread. Never
+    /// blocks; the command is dropped if the ring is full.
+    pub fn panic(&self) {
+        self.preview.store(None);
+        self.preview_done.store(true, Ordering::Relaxed);
+        self.count_in.store(0, Ordering::Relaxed);
+        self.live(LiveCmd::Panic);
+    }
+
     /// Hand a plugin instance to the audio thread (false: the queue is full).
     pub fn add_plugin(&self, inst: keyframexl::plugin::Instance) -> bool {
         self.plugins
@@ -1105,6 +1117,13 @@ impl Audio {
                     }
                     LiveCmd::Off { id } => engine.live_off(id),
                     LiveCmd::Midi { inst, bytes } => engine.live_midi(snap, inst, bytes),
+                    LiveCmd::Panic => {
+                        engine.panic();
+                        player.clip = None;
+                        player.pos = 0.0;
+                        metro.t = None;
+                        count_metro.t = None;
+                    }
                 }
             }
             if hold.load(Ordering::Relaxed) {

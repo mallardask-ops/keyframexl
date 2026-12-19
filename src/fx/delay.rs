@@ -121,6 +121,14 @@ impl Effect for Delay {
             f[1] = dry_in[1] * dry + wet_out[1] * wet;
         }
     }
+
+    fn reset(&mut self) {
+        self.buf.fill([0.0; 2]);
+        self.i = 0;
+        self.tone.reset();
+        self.input_delay.fill([0.0; 2]);
+        self.input_at = 0;
+    }
 }
 
 #[cfg(test)]

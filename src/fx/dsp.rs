@@ -80,6 +80,11 @@ impl Biquad {
         self.a = [a1 / a0, a2 / a0];
     }
 
+    /// Forget the filter state (panic); coefficients stay as last set.
+    pub(crate) fn reset(&mut self) {
+        self.z = [[0.0; 2]; 2];
+    }
+
     #[inline]
     pub(crate) fn tick(&mut self, ch: usize, x: f32) -> f32 {
         let z = &mut self.z[ch];
@@ -105,6 +110,11 @@ impl OnePole {
         self.z[ch] += self.k * (x - self.z[ch]);
         self.z[ch]
     }
+
+    /// Forget the one-pole state (panic); the coefficient stays as last set.
+    pub(crate) fn reset(&mut self) {
+        self.z = [0.0; 2];
+    }
 }
 
 /// Freeverb comb with damping.
@@ -129,6 +139,13 @@ impl Comb {
         self.i = (self.i + 1) % self.buf.len();
         y
     }
+
+    /// Empty the comb (panic): no allocation, the buffer stays sized.
+    pub(crate) fn reset(&mut self) {
+        self.buf.fill(0.0);
+        self.i = 0;
+        self.store = 0.0;
+    }
 }
 
 pub struct Allpass {
@@ -148,6 +165,12 @@ impl Allpass {
         self.buf[self.i] = x + b * 0.5;
         self.i = (self.i + 1) % self.buf.len();
         b - x
+    }
+
+    /// Empty the allpass (panic): no allocation, the buffer stays sized.
+    pub(crate) fn reset(&mut self) {
+        self.buf.fill(0.0);
+        self.i = 0;
     }
 }
 
@@ -201,6 +224,11 @@ impl Oversample2 {
     pub(crate) fn down(&mut self, ch: usize, a: f32, b: f32) -> f32 {
         let _ = hb_tick(&mut self.down[ch], &mut self.down_at[ch], a, 1.0);
         hb_tick(&mut self.down[ch], &mut self.down_at[ch], b, 1.0)
+    }
+
+    /// Forget both halfband histories (panic).
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
     }
 }
 

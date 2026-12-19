@@ -52,6 +52,12 @@ impl Effect for Eq {
             }
         }
     }
+
+    fn reset(&mut self) {
+        for b in &mut self.bands {
+            b.reset();
+        }
+    }
 }
 
 #[cfg(test)]

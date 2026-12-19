@@ -185,6 +185,25 @@ impl Effect for Time {
             self.w = (self.w + 1) % n;
         }
     }
+
+    fn reset(&mut self) {
+        self.buf.fill([0.0; 2]);
+        self.w = 0;
+        self.started = false;
+        self.step = 0;
+        self.mode = 0;
+        self.prev = 0;
+        self.next = 0;
+        self.left = 0;
+        self.len = 1;
+        self.r = 0.0;
+        self.anchor = 0;
+        self.slice = 1;
+        self.fade = 1;
+        self.fade_in = false;
+        self.fade_out = false;
+        self.last = [0.0; 2];
+    }
 }
 
 #[cfg(test)]

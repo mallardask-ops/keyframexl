@@ -54,6 +54,10 @@ impl Effect for Bitcrusher {
             }
         }
     }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[derive(Default)]
@@ -80,6 +84,10 @@ impl Effect for Wavefolder {
             f[0] = self.os.down(0, wet[0][0], wet[1][0]);
             f[1] = self.os.down(1, wet[0][1], wet[1][1]);
         }
+    }
+
+    fn reset(&mut self) {
+        self.os.reset();
     }
 }
 
@@ -114,6 +122,10 @@ impl Effect for NoiseGate {
             }
         }
     }
+
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
 }
 
 #[derive(Default)]
@@ -130,5 +142,10 @@ impl Effect for TiltEq {
                 *x = self.high.tick(ch, self.low.tick(ch, *x));
             }
         }
+    }
+
+    fn reset(&mut self) {
+        self.low.reset();
+        self.high.reset();
     }
 }
