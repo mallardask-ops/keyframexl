@@ -142,18 +142,12 @@ impl Engine {
         for b in &mut self.buses {
             b.fill(0.0);
         }
-        for m in &mut self.fx_mix_state {
-            *m = None;
-        }
-        for p in &mut self.fx_mix_plugin {
-            *p = None;
-        }
+        self.fx_mix_state.fill(None);
+        self.fx_mix_plugin.fill(None);
         for st in self.fx_param_state.iter_mut().flatten() {
             st.1.clear();
         }
-        for g in &mut self.gain_state {
-            *g = None;
-        }
+        self.gain_state.fill(None);
         for c in &mut self.ctl {
             c.bend = [0.0; 16];
             c.pressure = [0.0; 16];

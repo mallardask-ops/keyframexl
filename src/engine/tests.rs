@@ -132,9 +132,9 @@ fn panic_flushes_mixer_effect_tails_a_plain_stop_lets_ring() {
     song.mixer[0].fx.push(delay);
     let mut buf = vec![0.0f32; 512 * 2];
     let feed = |e: &mut Engine, buf: &mut [f32]| {
-        e.live_on(song, 1, 4, 60, 100);
+        e.live_on(&song, 1, 4, 60, 100);
         for _ in 0..40 {
-            e.process_live(song, buf);
+            e.process_live(&song, buf);
         }
     };
 
