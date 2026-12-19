@@ -33,6 +33,7 @@ impl App {
                 self.future.push(left);
             }
             self.fix_selection();
+            self.clear_roll_sel();
             self.publish();
             self.say(Tone::Quiet, tr.status_undone);
             true
@@ -53,6 +54,7 @@ impl App {
                 self.history.push(left);
             }
             self.fix_selection();
+            self.clear_roll_sel();
             self.publish();
             self.say(Tone::Quiet, tr.status_redone);
             true
@@ -121,6 +123,7 @@ impl App {
             return;
         }
         self.selected = id;
+        self.clear_roll_sel();
         if let Some(a) = &self.audio {
             a.pattern.store(self.selected, Ordering::Relaxed);
         }
@@ -140,6 +143,7 @@ impl App {
             .patterns
             .insert(at.min(self.song.patterns.len()), p);
         self.selected = id;
+        self.clear_roll_sel();
         self.publish();
         self.say(
             Tone::Quiet,
@@ -214,6 +218,7 @@ impl App {
         self.song.clips.retain(|c| c.pattern != id);
         self.clip = None;
         self.selected = self.song.patterns[at.min(self.song.patterns.len() - 1)].id;
+        self.clear_roll_sel();
         self.publish();
         self.say(
             Tone::Quiet,

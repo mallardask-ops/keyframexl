@@ -91,7 +91,7 @@ impl App {
             }
         }
         if mine && owner != *inst {
-            self.roll_sel.clear();
+            self.clear_roll_sel();
         }
         self.roll_body(ui, inst);
         if !mine {
@@ -127,7 +127,7 @@ impl App {
         let sub = format!("{idx:02}  {}  ·  {iname}", self.pattern().name);
         self.roll_header(ui, &sub, &channels, &iname);
         if *inst != self.roll_inst {
-            self.roll_sel.clear();
+            self.clear_roll_sel();
             // Keys follow the channel switch when the old roll held focus.
             if self.focus == Some(Tab::Roll { instrument: *inst }) {
                 self.focus = Some(Tab::Roll {
@@ -408,7 +408,7 @@ impl App {
             }
             self.roll_gesture = None;
             self.release_note();
-            self.roll_sel.clear();
+            self.clear_roll_sel();
             if self.focus == Some(Tab::Roll { instrument: me }) {
                 self.focus = Some(Tab::Roll { instrument: target });
             }
@@ -475,6 +475,7 @@ impl App {
                 self.start_lyric_edit(n.id);
             } else {
                 self.roll_sel = vec![n.id];
+                self.roll_slide_sel.clear();
                 self.note_props = Some(NotePropsDialog {
                     pattern: self.selected,
                     note_id: n.id,

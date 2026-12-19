@@ -225,6 +225,7 @@ pub(crate) enum Gesture {
         from_pitch: f32,
         add: bool,
         base: Vec<u64>,
+        base_slides: Vec<usize>,
     },
     /// Right button held: erase what the pointer touches.
     Erase,

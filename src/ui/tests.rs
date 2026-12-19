@@ -1577,6 +1577,183 @@ fn a_channels_notes_copy_paste_duplicate_and_clear_from_the_rack() {
 }
 
 #[test]
+fn rack_channel_ops_take_slides_with_the_notes() {
+    let mut app = app();
+    let (from, to) = (app.song.instruments[0].id, app.song.instruments[1].id);
+    std::sync::Arc::make_mut(&mut app.song.patterns[0])
+        .notes
+        .clear();
+    for k in 0..2 {
+        app.song.add_note(
+            1,
+            keyframexl::sequence::Note::new(from, k * 4 * STEP, STEP, 40 + k as u8, 100),
+        );
+    }
+    std::sync::Arc::make_mut(&mut app.song.patterns[0])
+        .slides
+        .push(keyframexl::sequence::Glide {
+            start: 2 * STEP,
+            length: 2 * STEP,
+            target: 62,
+            group: 0,
+            instrument: from,
+        });
+    let slides_of = |app: &App, id: u64| -> Vec<keyframexl::sequence::Glide> {
+        app.song.patterns[0]
+            .slides
+            .iter()
+            .filter(|s| s.instrument == id)
+            .copied()
+            .collect()
+    };
+    app.copy_channel_notes(from, false);
+    assert_eq!(app.slide_clip.len(), 1, "the slide rode along");
+    app.paste_channel_notes(to);
+    assert_eq!(slides_of(&app, to).len(), 1);
+    assert_eq!(slides_of(&app, to)[0].instrument, to);
+    assert_eq!(slides_of(&app, to)[0].start, 2 * STEP);
+    app.paste_channel_notes(to);
+    assert_eq!(slides_of(&app, to).len(), 1, "paste replaces slides too");
+    app.duplicate_channel_notes(to);
+    let starts: Vec<i64> = slides_of(&app, to).iter().map(|s| s.start).collect();
+    assert_eq!(
+        starts,
+        vec![2 * STEP, 2 * STEP + BAR],
+        "duplicated a bar on"
+    );
+    app.copy_channel_notes(from, true);
+    assert!(slides_of(&app, from).is_empty(), "cut took the slide");
+    app.clear_channel_notes(to);
+    assert!(slides_of(&app, to).is_empty(), "clear took the slides");
+    // A channel holding only a slide still copies and pastes.
+    let only = app.song.instruments[2].id;
+    std::sync::Arc::make_mut(&mut app.song.patterns[0])
+        .slides
+        .push(keyframexl::sequence::Glide {
+            start: 0,
+            length: STEP,
+            target: 60,
+            group: 0,
+            instrument: only,
+        });
+    app.copy_channel_notes(only, false);
+    assert!(app.note_clip.is_empty());
+    assert_eq!(app.slide_clip.len(), 1);
+    let bass = app.song.instruments[3].id;
+    app.paste_channel_notes(bass);
+    assert_eq!(slides_of(&app, bass).len(), 1, "a slides-only paste lands");
+    assert!(app.song.validate().is_ok());
+}
+
+#[test]
+fn roll_ops_take_slides_with_the_notes() {
+    let mut app = app();
+    app.roll_inst = 4;
+    let id1 = app
+        .song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, 2 * STEP, 60, 100));
+    let id2 = app.song.add_note(
+        1,
+        keyframexl::sequence::Note::new(4, 6 * STEP, STEP, 62, 100),
+    );
+    let slide = |start, length, target| keyframexl::sequence::Glide {
+        start,
+        length,
+        target,
+        group: 0,
+        instrument: 4,
+    };
+    std::sync::Arc::make_mut(&mut app.song.patterns[0])
+        .slides
+        .extend([slide(STEP, STEP, 64), slide(10 * STEP, STEP, 65)]);
+    // Only the notes clicked: the slide inside their span still comes along.
+    app.roll_sel = vec![id1, id2];
+    app.copy_notes(false);
+    assert_eq!(app.slide_clip.len(), 1);
+    assert_eq!(app.slide_clip[0].target, 64);
+    // Select all takes notes and slides; copy, paste and duplicate keep both.
+    app.select_all_notes();
+    assert_eq!(app.roll_sel.len(), 2);
+    assert_eq!(app.roll_slide_sel, vec![0, 1]);
+    app.copy_notes(false);
+    assert_eq!(app.slide_clip.len(), 2);
+    app.paste_notes();
+    assert_eq!(app.song.patterns[0].slides.len(), 4);
+    assert_eq!(app.roll_sel.len(), 2);
+    assert_eq!(
+        app.roll_slide_sel,
+        vec![2, 3],
+        "the pasted slides are selected"
+    );
+    app.duplicate_notes();
+    assert_eq!(
+        app.song.patterns[0].slides.len(),
+        6,
+        "the duplicated slides landed"
+    );
+    assert_eq!(app.roll_slide_sel, vec![4, 5]);
+    let dup_start = app.song.patterns[0].slides[4].start;
+    assert_eq!(dup_start, STEP + 11 * STEP, "shifted by the phrase span");
+    app.delete_selected_notes();
+    assert_eq!(app.song.patterns[0].slides.len(), 4, "duplicates deleted");
+    assert_eq!(app.song.patterns[0].notes.len(), 4);
+    // Nudge moves a selected slide along with the notes' rules.
+    app.roll_slide_sel = vec![0];
+    app.roll_sel.clear();
+    let before = app.song.patterns[0].slides[0];
+    app.nudge_notes(STEP, 2, STEP);
+    let after = app.song.patterns[0].slides[0];
+    assert_eq!(
+        (after.start, after.target, after.length),
+        (before.start + STEP, before.target + 2, before.length + STEP)
+    );
+    // Cut with only notes selected removes the in-span slides too.
+    app.roll_sel = vec![id1, id2];
+    app.roll_slide_sel.clear();
+    app.copy_notes(true);
+    let left: Vec<i64> = app.song.patterns[0]
+        .slides
+        .iter()
+        .map(|s| s.start)
+        .collect();
+    assert_eq!(
+        left,
+        vec![10 * STEP, 10 * STEP],
+        "only out-of-span slides stay"
+    );
+    assert_eq!(app.song.patterns[0].notes.len(), 2, "the pasted notes stay");
+    assert!(app.song.validate().is_ok());
+}
+
+#[test]
+fn roll_marquee_selects_slides_with_notes() {
+    let (ctx, mut app) = setup();
+    app.tool = Tool::Select;
+    run(&ctx, &mut app, View::Roll, vec![]);
+    let g = app.probe.roll.unwrap();
+    app.song
+        .add_note(1, keyframexl::sequence::Note::new(4, 0, STEP, 50, 100));
+    std::sync::Arc::make_mut(&mut app.song.patterns[0])
+        .slides
+        .push(keyframexl::sequence::Glide {
+            start: 2 * STEP,
+            length: 2 * STEP,
+            target: 60,
+            group: 0,
+            instrument: 4,
+        });
+    drag(
+        &ctx,
+        &mut app,
+        View::Roll,
+        g.point(0.2, 62),
+        g.point(4.8, 48),
+    );
+    assert_eq!(app.roll_sel.len(), 1, "the note in the box");
+    assert_eq!(app.roll_slide_sel, vec![0], "and the slide in the box");
+}
+
+#[test]
 fn the_middle_button_pans_the_piano_roll() {
     let ctx = egui::Context::default();
     let mut app = app();

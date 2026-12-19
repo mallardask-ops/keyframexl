@@ -6,7 +6,7 @@
 use super::{App, Cmd, Slot, Tab, Tone, kit};
 use crate::theme as t;
 use eframe::egui::{self, Align2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
-use keyframexl::sequence::{Note, STEP, STEP_PITCH, Tick};
+use keyframexl::sequence::{Glide, Note, STEP, STEP_PITCH, Tick};
 
 const NAME_W: f32 = 230.0;
 
@@ -426,8 +426,9 @@ impl App {
     /// roll's, so notes move between channels, rolls and the rack.
     pub(crate) fn channel_notes_menu(&mut self, ui: &mut Ui, id: u64) {
         let tr = self.tr();
-        let has = self.pattern().notes.iter().any(|n| n.instrument == id);
-        let clip = !self.note_clip.is_empty();
+        let has = self.pattern().notes.iter().any(|n| n.instrument == id)
+            || self.pattern().slides.iter().any(|s| s.instrument == id);
+        let clip = self.has_note_or_slide_clip();
         let item = |ui: &mut Ui, label: &str, key: &str, on: bool, why: &str| {
             let r = ui.add_enabled(on, egui::Button::new(label).shortcut_text(key));
             if on {
@@ -481,40 +482,52 @@ impl App {
 
     pub(crate) fn copy_channel_notes(&mut self, id: u64, cut: bool) {
         let notes = self.channel_notes(id);
-        if notes.is_empty() {
+        let slides: Vec<Glide> = self
+            .pattern()
+            .slides
+            .iter()
+            .filter(|s| s.instrument == id)
+            .copied()
+            .collect();
+        if notes.is_empty() && slides.is_empty() {
             return;
         }
         let name = self.instrument_name(id);
+        let count = notes.len() + slides.len();
         self.note_clip = notes.clone();
+        self.slide_clip = slides.clone();
+        self.pending_clip_sync = true;
         let tr = self.tr();
         if cut {
             self.checkpoint();
             self.pattern_mut().notes.retain(|n| n.instrument != id);
-            self.roll_sel.clear();
+            self.pattern_mut().slides.retain(|s| s.instrument != id);
+            self.clear_roll_sel();
             self.publish();
             self.say(
                 Tone::Quiet,
                 tr.rack_notes_cut
-                    .fmt_with(tr.lang, notes.len(), &[("name", &name)]),
+                    .fmt_with(tr.lang, count, &[("name", &name)]),
             );
         } else {
             self.say(
                 Tone::Quiet,
                 tr.rack_notes_copied
-                    .fmt_with(tr.lang, notes.len(), &[("name", &name)]),
+                    .fmt_with(tr.lang, count, &[("name", &name)]),
             );
         }
     }
 
     /// The clipboard becomes this channel's notes, at the times they were copied from.
     pub(crate) fn paste_channel_notes(&mut self, id: u64) {
-        if self.note_clip.is_empty() {
+        if !self.has_note_or_slide_clip() {
             return;
         }
         let name = self.instrument_name(id);
         self.checkpoint();
         let pid = self.selected;
         self.pattern_mut().notes.retain(|n| n.instrument != id);
+        self.pattern_mut().slides.retain(|s| s.instrument != id);
         for n in self.note_clip.clone() {
             self.song.add_note(
                 pid,
@@ -524,11 +537,16 @@ impl App {
                 },
             );
         }
+        let clip = self.slide_clip.clone();
+        self.pattern_mut().slides.extend(clip.iter().map(|s| Glide {
+            instrument: id,
+            ..*s
+        }));
         self.fit_pattern();
-        self.roll_sel.clear();
+        self.clear_roll_sel();
         self.publish();
         let tr = self.tr();
-        let count = self.note_clip.len();
+        let count = self.note_clip.len() + self.slide_clip.len();
         self.say(
             Tone::Quiet,
             tr.rack_notes_pasted
@@ -540,11 +558,24 @@ impl App {
     pub(crate) fn duplicate_channel_notes(&mut self, id: u64) {
         use keyframexl::sequence::BAR;
         let notes = self.channel_notes(id);
-        let Some(end) = notes.iter().map(|n| n.end()).max() else {
+        let slides: Vec<Glide> = self
+            .pattern()
+            .slides
+            .iter()
+            .filter(|s| s.instrument == id)
+            .copied()
+            .collect();
+        let end = notes
+            .iter()
+            .map(|n| n.end())
+            .chain(slides.iter().map(|s| s.start + s.length))
+            .max();
+        let Some(end) = end else {
             return;
         };
         let span = ((end + BAR - 1) / BAR).max(1) * BAR;
         let name = self.instrument_name(id);
+        let count = notes.len() + slides.len();
         self.checkpoint();
         let pid = self.selected;
         for n in &notes {
@@ -556,6 +587,12 @@ impl App {
                 },
             );
         }
+        self.pattern_mut()
+            .slides
+            .extend(slides.iter().map(|s| Glide {
+                start: s.start + span,
+                ..*s
+            }));
         self.fit_pattern();
         self.publish();
         let tr = self.tr();
@@ -563,21 +600,28 @@ impl App {
             Tone::Quiet,
             tr.rack_notes_repeated.fmt_with(
                 tr.lang,
-                notes.len(),
+                count,
                 &[("name", &name), ("bar", &(span / BAR + 1).to_string())],
             ),
         );
     }
 
     pub(crate) fn clear_channel_notes(&mut self, id: u64) {
-        let n = self.channel_notes(id).len();
+        let n = self.channel_notes(id).len()
+            + self
+                .pattern()
+                .slides
+                .iter()
+                .filter(|s| s.instrument == id)
+                .count();
         if n == 0 {
             return;
         }
         let name = self.instrument_name(id);
         self.checkpoint();
         self.pattern_mut().notes.retain(|x| x.instrument != id);
-        self.roll_sel.clear();
+        self.pattern_mut().slides.retain(|x| x.instrument != id);
+        self.clear_roll_sel();
         self.publish();
         let tr = self.tr();
         self.say(
