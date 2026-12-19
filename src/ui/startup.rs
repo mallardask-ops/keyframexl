@@ -898,6 +898,8 @@ impl App {
             note_props: None,
             lane_target: roll::LaneTarget::Velocity,
             note_clip: Vec::new(),
+            pending_clip_sync: false,
+            clip_sync_sig: 0,
             ghosts: true,
             erasing: false,
             rack_sel: Vec::new(),

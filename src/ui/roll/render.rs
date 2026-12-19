@@ -390,27 +390,32 @@ impl App {
                 r
             } else {
                 let (top, fill, edge) = note_colors(n.color);
+                let (top, fill) = (
+                    kit::mix(top, t::brand_soft(), soft),
+                    kit::mix(fill, t::brand_soft(), soft),
+                );
+                // Selected notes read at a glance, box gone or not: the face
+                // moves toward the text colour (the label ink follows below).
+                let (top, fill) = if selected {
+                    (
+                        kit::mix(top, t::text(), 0.45),
+                        kit::mix(fill, t::text(), 0.45),
+                    )
+                } else {
+                    (top, fill)
+                };
                 if r.width() <= 6.0 || r.height() <= 6.0 {
-                    p.rect_filled(r, 1.0, kit::mix(fill, t::brand_soft(), soft));
+                    p.rect_filled(r, 1.0, fill);
                     r
                 } else {
-                    kit::raised(
-                        p,
-                        r,
-                        4.0,
-                        kit::mix(top, t::brand_soft(), soft),
-                        kit::mix(fill, t::brand_soft(), soft),
-                        edge,
-                        false,
-                        1.0,
-                    )
+                    kit::raised(p, r, 4.0, top, fill, edge, false, 1.0)
                 }
             };
             if selected {
                 p.rect_stroke(
                     r.expand(1.0),
                     4.0,
-                    Stroke::new(1.5_f32, t::text()),
+                    Stroke::new(2.0_f32, t::text()),
                     egui::StrokeKind::Outside,
                 );
             }
@@ -422,11 +427,26 @@ impl App {
                         pos2(r.left() + 2.0, r.bottom() - 2.0),
                         pos2(r.left() + 2.0 + w, r.top() + 2.0),
                     ],
-                    Stroke::new(1.5_f32, t::text().gamma_multiply(0.8)),
+                    Stroke::new(
+                        1.5_f32,
+                        if selected && !n.muted {
+                            t::bg().gamma_multiply(0.8)
+                        } else {
+                            t::text().gamma_multiply(0.8)
+                        },
+                    ),
                 );
             }
             if face.width() > 34.0 && face.height() >= 12.0 {
-                let ink = if n.muted { t::muted() } else { t::on_brand() };
+                // On a selected face (moved toward `text()`) the ink that
+                // stays readable in both themes is the background colour.
+                let ink = if n.muted {
+                    t::muted()
+                } else if selected {
+                    t::bg()
+                } else {
+                    t::on_brand()
+                };
                 match vocal.as_ref() {
                     // A singing channel names the syllable (what the note sings), not the pitch.
                     Some(default) => {

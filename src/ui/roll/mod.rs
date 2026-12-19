@@ -41,6 +41,11 @@ const EDGE_GRAB: f32 = 7.0;
 /// Number of note colour groups (FL: note colour). The colour is data on the note.
 const NOTE_COLOR_COUNT: usize = 16;
 
+/// Text written to the OS clipboard whenever notes are copied or cut: on this
+/// host a non-empty text clipboard is what makes the next Ctrl+V reach egui
+/// as a Paste event at all (an empty or image clipboard is swallowed whole).
+pub(crate) const NOTE_CLIP_MARKER: &str = "keyframexl-notes";
+
 /// Top, fill and edge of a note in colour group `c`.
 pub(crate) fn note_colors(c: u8) -> (egui::Color32, egui::Color32, egui::Color32) {
     let base = match c as usize % NOTE_COLOR_COUNT {

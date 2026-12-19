@@ -168,6 +168,9 @@ impl Workspace {
 pub enum Cmd {
     /// Open if closed, then bring to front and focus.
     Show(Tab),
+    /// Focus where the tab already stands (a press inside it): unlike Show
+    /// it opens nothing, raises nothing and folds nothing away.
+    Focus(Tab),
     /// FL F-key behaviour: close if it is the focused tab, otherwise show.
     Toggle(Tab),
     /// Open (or move) into a floating window.
@@ -327,6 +330,13 @@ impl App {
                             self.win_cmds_float(tab, area)
                         }
                         None => self.open_panel(tab, area),
+                    }
+                }
+                Cmd::Focus(tab) => {
+                    let d = self.ws.dock();
+                    if let Some(at) = find(d, &tab) {
+                        d.set_active_tab(at);
+                        d.set_focused_node_and_surface((at.0, at.1));
                     }
                 }
                 Cmd::Toggle(tab) => {

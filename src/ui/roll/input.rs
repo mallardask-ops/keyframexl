@@ -31,6 +31,21 @@ impl App {
         let can_start = ui.is_enabled() && !self.welcome_open && !scrollbar_busy;
         let over = can_start && pointer.is_some_and(|q| g.grid.contains(q)) && resp.hovered();
 
+        // The window lost focus mid-gesture (a plugin editor, a screenshot):
+        // the release will never arrive, so end the gesture here instead of
+        // leaving it stuck. A box selection keeps what it already picked.
+        if self.roll_gesture.is_some() && !ui.input(|i| i.focused) {
+            self.roll_gesture = None;
+            self.release_note();
+            return;
+        }
+        if matches!(self.roll_gesture, Some((_, Gesture::Select { .. })))
+            && ui.input(|i| i.key_pressed(egui::Key::Escape))
+        {
+            self.roll_gesture = None;
+            return;
+        }
+
         // Cursor tells what a press will do.
         if can_start
             && self.roll_gesture.is_none()
@@ -235,6 +250,9 @@ impl App {
             return;
         };
         if owner != me {
+            if !down {
+                self.roll_gesture = None;
+            }
             return;
         }
         let q = pointer.unwrap_or_default();

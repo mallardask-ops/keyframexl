@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::theme as t;
-use crate::ui::{App, Tab, Tone, Tool, kit};
+use crate::ui::{App, Cmd, Tab, Tone, Tool, kit};
 use eframe::egui::{self, Rect, Sense, Stroke, Ui, pos2, vec2};
 use keyframexl::sequence::{BAR, MAX_BARS, Note, STEP, Tick, steps};
 
@@ -79,6 +79,17 @@ impl App {
             .iter_all_tabs()
             .any(|(_, t)| *t == Tab::Roll { instrument: owner });
         let mine = owner == *inst || pressed || !owner_open;
+        if pressed {
+            // A press here makes this roll the focused one, keys included:
+            // the dock focus alone can point at the browser or a toolbar.
+            // The dock tab is focused after this frame's draw, so an active
+            // drag is not disturbed.
+            let tab = Tab::Roll { instrument: *inst };
+            if self.focus != Some(tab.clone()) {
+                self.focus = Some(tab.clone());
+                self.win(Cmd::Focus(tab));
+            }
+        }
         if mine && owner != *inst {
             self.roll_sel.clear();
         }
@@ -117,6 +128,12 @@ impl App {
         self.roll_header(ui, &sub, &channels, &iname);
         if *inst != self.roll_inst {
             self.roll_sel.clear();
+            // Keys follow the channel switch when the old roll held focus.
+            if self.focus == Some(Tab::Roll { instrument: *inst }) {
+                self.focus = Some(Tab::Roll {
+                    instrument: self.roll_inst,
+                });
+            }
         }
         *inst = self.roll_inst;
 
@@ -392,6 +409,9 @@ impl App {
             self.roll_gesture = None;
             self.release_note();
             self.roll_sel.clear();
+            if self.focus == Some(Tab::Roll { instrument: me }) {
+                self.focus = Some(Tab::Roll { instrument: target });
+            }
             self.roll_inst = target;
             *inst = target;
             ui.data_mut(|d| d.remove::<(u64, u64, u64, u64, f64)>(ghost_key));
@@ -466,13 +486,15 @@ impl App {
             self.lyric_overlay(ui, &g);
         }
         if let Some((
-            _,
+            owner,
             Gesture::Select {
                 from_tick,
                 from_pitch,
                 ..
             },
         )) = &self.roll_gesture
+            && *owner == me
+            && ui.input(|i| i.pointer.primary_down())
             && let Some(now) = ui.input(|i| i.pointer.interact_pos())
         {
             let from = pos2(g.x(*from_tick), g.y_f32(*from_pitch));
@@ -487,7 +509,9 @@ impl App {
                 );
             }
         }
-        if self.focus == Some(Tab::Roll { instrument: me }) {
+        if self.focus == Some(Tab::Roll { instrument: me })
+            || (self.focus.is_none() && self.roll_inst == me)
+        {
             self.roll_keys(ui, &g);
         }
         if lane_gap > 0.0 {

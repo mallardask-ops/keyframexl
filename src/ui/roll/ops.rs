@@ -129,12 +129,31 @@ impl App {
             return;
         }
         self.note_clip = notes.clone();
+        self.pending_clip_sync = true;
         if cut {
             self.delete_selected_notes();
         } else {
             let tr = self.tr();
             let msg = tr.roll_notes_copied.fmt(tr.lang, notes.len());
             self.say(Tone::Quiet, msg);
+        }
+    }
+
+    /// Put the clipboard marker on the OS clipboard when the note clipboard
+    /// changed (or a copy/cut is pending): while it holds no text the host
+    /// swallows Ctrl+V before egui can see it. The rack's copy path
+    /// reaches this too, through the signature check in `App::update`.
+    pub(crate) fn flush_clip_sync(&mut self, ctx: &eframe::egui::Context) {
+        if self.note_clip.is_empty() {
+            self.clip_sync_sig = 0;
+            self.pending_clip_sync = false;
+            return;
+        }
+        let sig = clip_signature(&self.note_clip);
+        if self.pending_clip_sync || sig != self.clip_sync_sig {
+            self.clip_sync_sig = sig;
+            self.pending_clip_sync = false;
+            ctx.copy_text(NOTE_CLIP_MARKER.to_string());
         }
     }
 
@@ -389,4 +408,19 @@ impl App {
         let msg = tr.roll_glued_n.fmt(tr.lang, gone.len());
         self.say(Tone::Quiet, msg);
     }
+}
+
+/// Cheap fingerprint of a note clipboard: the count and, per note in order,
+/// its id, start, pitch and length. 0 only for an empty clipboard.
+fn clip_signature(notes: &[Note]) -> u64 {
+    if notes.is_empty() {
+        return 0;
+    }
+    let mut sig = notes.len() as u64;
+    for n in notes {
+        let part =
+            n.id ^ ((n.start as u64) << 8) ^ ((n.pitch as u64) << 32) ^ ((n.length as u64) << 40);
+        sig = sig.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(part);
+    }
+    if sig == 0 { 1 } else { sig }
 }

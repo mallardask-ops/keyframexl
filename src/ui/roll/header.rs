@@ -488,6 +488,7 @@ impl App {
             Some(RollAction::OctaveDown) => self.nudge_notes(0, -12, 0),
             None => {}
         }
+        self.flush_clip_sync(ui.ctx());
         let dialog_id = egui::Id::new("batch-note-dialog");
         // Captures: KFXL_CAPTURE_NOTE_DIALOG=Strum (etc.) opens that dialog once.
         static CAPTURE_DIALOG: std::sync::Once = std::sync::Once::new();
