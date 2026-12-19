@@ -528,7 +528,7 @@ fn clip_signature(notes: &[Note], slides: &[Glide]) -> u64 {
     if notes.is_empty() && slides.is_empty() {
         return 0;
     }
-    let mut sig = notes.len() as u64 + (slides.len() as u64) << 32;
+    let mut sig = (notes.len() as u64) ^ ((slides.len() as u64) << 32);
     for n in notes {
         let part =
             n.id ^ ((n.start as u64) << 8) ^ ((n.pitch as u64) << 32) ^ ((n.length as u64) << 40);
