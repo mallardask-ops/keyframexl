@@ -747,9 +747,7 @@ impl App {
             self.tap();
         }
         if item(ui, tr.tools_panic, "Ctrl+H", true, "") {
-            self.stop();
             self.panic();
-            self.say(Tone::Quiet, tr.status_all_sound_stopped);
         }
     }
 

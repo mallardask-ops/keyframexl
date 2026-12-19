@@ -148,6 +148,19 @@ impl Effect for Reverb {
             f[1] = r * dry + out[1] * w1 + out[0] * w2 + early[1];
         }
     }
+
+    fn reset(&mut self) {
+        for c in self.combs.iter_mut().flatten() {
+            c.reset();
+        }
+        for a in self.allpasses.iter_mut().flatten() {
+            a.reset();
+        }
+        self.low.reset();
+        self.high.reset();
+        self.room_input.fill([0.0; 2]);
+        self.room_at = 0;
+    }
 }
 
 #[cfg(test)]

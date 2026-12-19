@@ -68,6 +68,12 @@ impl Effect for Transient {
             f[1] *= g;
         }
     }
+
+    fn reset(&mut self) {
+        self.fast = 0.0;
+        self.slow = 0.0;
+        self.gain = 1.0;
+    }
 }
 
 #[cfg(test)]

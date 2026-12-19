@@ -103,6 +103,61 @@ fn a_channel_reads_playing_then_ringing_then_silent() {
     assert_eq!(act[bass], 0, "the release is over");
 }
 
+#[test]
+fn panic_silences_a_held_voice_at_once() {
+    let song = song_with(vec![[0.5; 2]; RATE as usize * 2], |_, _| {});
+    let mut e = Engine::new(RATE);
+    let mut buf = vec![0.0f32; 512 * 2];
+    e.live_on(&song, 1, 4, 60, 100);
+    e.process_live(&song, &mut buf);
+    assert!(
+        buf.iter().any(|x| x.abs() > 0.01),
+        "held note sounds before panic"
+    );
+    e.panic();
+    assert_eq!(e.active_voices(), 0, "no voice survives panic");
+    assert!(!e.busy(), "nothing left to render after panic");
+    e.process_live(&song, &mut buf);
+    assert!(buf.iter().all(|x| *x == 0.0), "the next block is silent");
+}
+
+#[test]
+fn panic_flushes_mixer_effect_tails_a_plain_stop_lets_ring() {
+    let mut song = held_tone_song();
+    let mut delay = crate::fx::FxSlot::new(crate::fx::FxKind::Delay);
+    delay.params[0] = 1.0; // one step: 125 ms at 120 BPM
+    delay.params[2] = 0.0; // no ping-pong
+    delay.params[4] = 100.0; // wet only, so the tail is the whole sound
+    delay.params[5] = 0.0;
+    song.mixer[0].fx.push(delay);
+    let mut buf = vec![0.0f32; 512 * 2];
+    let feed = |e: &mut Engine, buf: &mut [f32]| {
+        e.live_on(&song, 1, 4, 60, 100);
+        for _ in 0..40 {
+            e.process_live(&song, buf);
+        }
+    };
+
+    // Control: a plain stop cuts the voice but the delay tail rings on.
+    let mut stopped = Engine::new(RATE);
+    feed(&mut stopped, &mut buf);
+    stopped.stop();
+    stopped.process_live(&song, &mut buf);
+    let ringing = buf.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+    assert!(ringing > 0.01, "delay tail rings after stop: {ringing}");
+
+    // Panic: the tail is forgotten, so the next block is silent.
+    let mut hushed = Engine::new(RATE);
+    feed(&mut hushed, &mut buf);
+    hushed.panic();
+    assert_eq!(hushed.active_voices(), 0);
+    hushed.process_live(&song, &mut buf);
+    assert!(
+        buf.iter().all(|x| *x == 0.0),
+        "the next block after panic is silent"
+    );
+}
+
 /// How long a one-shot plays (frames above a small level) and its pitch.
 fn sounding(f: &[[f32; 2]]) -> (usize, f32) {
     let last = f.iter().rposition(|s| s[0].abs() > 0.05).unwrap_or(0);

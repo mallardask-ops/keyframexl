@@ -39,6 +39,10 @@ impl Effect for Tremolo {
             f[1] *= gain;
         }
     }
+
+    fn reset(&mut self) {
+        self.0.0 = 0.0;
+    }
 }
 #[derive(Default)]
 pub struct AutoPan(Oscillator);
@@ -51,6 +55,10 @@ impl Effect for AutoPan {
             f[1] *= (1. + pan).sqrt();
         }
     }
+
+    fn reset(&mut self) {
+        self.0.0 = 0.0;
+    }
 }
 #[derive(Default)]
 pub struct RingMod(Oscillator);
@@ -62,6 +70,10 @@ impl Effect for RingMod {
             f[0] *= gain;
             f[1] *= gain;
         }
+    }
+
+    fn reset(&mut self) {
+        self.0.0 = 0.0;
     }
 }
 #[derive(Default)]
@@ -89,5 +101,11 @@ impl Effect for Phaser {
                 *x = 0.5 * (*x + y * (1. - p[2] * 0.01));
             }
         }
+    }
+
+    fn reset(&mut self) {
+        self.osc.0 = 0.0;
+        self.stages = [[0.0; 4]; 2];
+        self.feedback = [0.0; 2];
     }
 }

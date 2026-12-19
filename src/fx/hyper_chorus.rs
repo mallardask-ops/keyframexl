@@ -102,6 +102,16 @@ impl Effect for HyperChorus {
             self.pan_phase = (self.pan_phase + TAU * p[5] / rate) % TAU;
         }
     }
+
+    fn reset(&mut self) {
+        self.ring.fill([0.0; 2]);
+        self.at = 0;
+        self.phase = 0.0;
+        self.pan_phase = 0.0;
+        self.hp.reset();
+        self.lp.reset();
+        self.last = [0.0; 2];
+    }
 }
 
 #[cfg(test)]

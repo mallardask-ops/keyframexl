@@ -125,6 +125,19 @@ impl Effect for Multiband {
         let min = self.bands.iter().map(|b| b.gain).fold(last, f32::min);
         (-20.0 * min.max(1e-6).log10()).max(0.0)
     }
+
+    fn reset(&mut self) {
+        for b in self
+            .low
+            .iter_mut()
+            .chain(self.mid_hp.iter_mut())
+            .chain(self.mid_lp.iter_mut())
+            .chain(self.high.iter_mut())
+        {
+            b.reset();
+        }
+        self.bands = [Band::default(); BANDS];
+    }
 }
 
 #[cfg(test)]

@@ -72,6 +72,10 @@ versions below are the stable tags. The 0.2.0 plan with its tasks is in
   negative (many piano packs) no longer play hard notes quieter or silent;
   their loudness now ignores velocity, as in DirectWave, and the sampler's
   import note says when a preset's velocity leaves loudness alone.
+- Panic now stops all sound at once: the Deck Panic key, Ctrl+H, TOOLS →
+  Panic and Settings → MIDI → Panic stop playback and immediately silence
+  voices, samplers, held plugin notes, mixer/synth effect tails (reverb,
+  delay, …) and Browser previews, instead of letting them ring out.
 - Effects on pause: mixer and synth effect tails (reverb, delay, chorus, etc.)
   now ring out naturally when playing live MIDI while paused or after pausing
   playback, instead of cutting off and replaying stale tails when Play is

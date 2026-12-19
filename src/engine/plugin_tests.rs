@@ -446,6 +446,41 @@ fn live_notes_hold_until_released_and_stop_ends_sequenced_notes() {
 }
 
 #[test]
+fn panic_ends_held_live_plugin_notes_and_sends_reset_controllers() {
+    let (song, inst, _) = plugin_song();
+    let synth = TestSynth::default();
+    let seen = synth.seen.clone();
+    let mut e = Engine::new(48_000);
+    e.adopt_plugin(Instance::new(9, share(synth)));
+    let mut buf = vec![0.0f32; 256 * 2];
+    e.live_on(&song, 1, inst, 60, 100);
+    for _ in 0..4 {
+        e.process_live(&song, &mut buf);
+    }
+    assert!(
+        buf.iter().any(|x| x.abs() > 0.01),
+        "held live note sounds before panic"
+    );
+    e.panic();
+    assert_eq!(e.active_voices(), 0);
+    // One block delivers the note-off and the reset controllers.
+    e.process_live(&song, &mut buf);
+    assert!(buf.iter().all(|x| *x == 0.0), "silent after panic");
+    let ev = seen.lock().unwrap().clone();
+    assert!(
+        ev.contains(&PluginEvent::NoteOff { at: 0, pitch: 60 }),
+        "panic ends the held live note: {ev:?}"
+    );
+    for cc in [64u8, 120, 121, 123] {
+        assert!(
+            ev.iter()
+                .any(|e| matches!(e, PluginEvent::Midi { bytes, .. } if *bytes == [0xB0, cc, 0])),
+            "panic sends CC {cc} (sustain/reset/all-notes-off): {ev:?}"
+        );
+    }
+}
+
+#[test]
 fn native_fl_pitch_follows_successive_slides_and_resets_on_the_next_note() {
     let (mut song, inst, pat) = plugin_song();
     let i = song.instruments.iter_mut().find(|i| i.id == inst).unwrap();

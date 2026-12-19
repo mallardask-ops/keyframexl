@@ -230,6 +230,22 @@ impl Effect for Convolution {
             buf[2 * i + 1] = self.tone.tick(1, r) * gain;
         }
     }
+
+    fn reset(&mut self) {
+        // The IR spectra (`parts`) stay: only the ringing input history goes.
+        for part in &mut self.hist {
+            part.fill(Complex::default());
+        }
+        self.hist_at = 0;
+        self.acc.fill(Complex::default());
+        self.spec.fill(Complex::default());
+        for v in &mut self.overlap {
+            v.fill(0.0);
+        }
+        self.pre.fill([0.0; 2]);
+        self.pre_i = 0;
+        self.tone.reset();
+    }
 }
 
 #[cfg(test)]

@@ -69,6 +69,11 @@ impl Effect for Drive {
             f[1] = self.os.down(1, wet[0][1], wet[1][1]);
         }
     }
+
+    fn reset(&mut self) {
+        self.tone.reset();
+        self.os.reset();
+    }
 }
 
 #[cfg(test)]

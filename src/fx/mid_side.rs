@@ -58,6 +58,10 @@ impl Effect for MidSide {
             f[1] = m - s;
         }
     }
+
+    fn reset(&mut self) {
+        self.lp = [0.0; 2];
+    }
 }
 
 #[cfg(test)]

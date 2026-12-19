@@ -56,10 +56,7 @@ impl App {
             self.export();
         }
         if ctrl && pressed(egui::Key::H) {
-            let tr = self.tr();
-            self.stop();
             self.panic();
-            self.say(Tone::Quiet, tr.status_all_sound_stopped);
         }
         if ctrl && !shift && !ctx.input(|i| i.modifiers.alt) && pressed(egui::Key::J) {
             self.toggle_multilink();

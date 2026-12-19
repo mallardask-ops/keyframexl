@@ -49,4 +49,8 @@ impl Effect for Filter {
             }
         }
     }
+
+    fn reset(&mut self) {
+        self.svf = [[0.0; 2]; 2];
+    }
 }

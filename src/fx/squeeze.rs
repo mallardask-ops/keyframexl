@@ -86,6 +86,12 @@ impl Effect for Squeeze {
             self.left -= 1;
         }
     }
+
+    fn reset(&mut self) {
+        self.filter.reset();
+        self.left = 0;
+        self.punching = false;
+    }
 }
 
 #[cfg(test)]
